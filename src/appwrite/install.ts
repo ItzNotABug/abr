@@ -15,6 +15,8 @@ export interface Install {
     project: string;
     /** From the main service's image, e.g. `2.8.1`. */
     version: string;
+    /** The services Compose starts, without those of other profiles. */
+    services: string[];
     databases: InstalledDatabase[];
     /** Volumes to back up. */
     volumes: string[];
@@ -83,6 +85,7 @@ export function describeInstall(config: ComposeConfig, dir: string): Install {
             .map(({ name }) => name)
             .filter((name) => isAppwriteVolume(name)),
         skipped: skipped.map(({ name }) => name),
+        services: Object.keys(config.services),
         files: [
             ...new Set(
                 ['.env', ...composeFiles(dir), ...mounts.files]

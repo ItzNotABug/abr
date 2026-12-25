@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import { volumeName } from '../appwrite/volumes';
 import { docker, dockerList } from '../docker/docker';
 import {
+    checkedCopy,
     DatabaseEngine,
     type LiveDatabase,
     type Snapshot,
@@ -56,7 +57,14 @@ export class ClickHouse extends DatabaseEngine {
             inContainer(`rm -rf ${folder} /tmp/${name}.sql /tmp/${name}.log`),
         );
         await docker(
-            inContainer(`# left by killed runs, they keep deleted data on the disk.
+            inContainer(
+                checkedCopy({
+                    // by the names of their folders.
+                    tables: `clickhouse-client --query "SELECT uuid FROM system.tables WHERE engine LIKE '%MergeTree' AND total_rows > 0 AND NOT (${isLog})"`,
+                    copied: `for part in ${folder}/store/*/*/*_*_*/; do
+  [ ! -d "$part" ] || basename "$(dirname "$part")"
+done`,
+                    script: `# left by killed runs, they keep deleted data on the disk.
 rm -rf shadow/abr*
 # the client takes the user & password from the container's variables.
 clickhouse-client --format TSVRaw --query "
@@ -64,7 +72,6 @@ clickhouse-client --format TSVRaw --query "
   FROM system.tables WHERE engine LIKE '%MergeTree' AND NOT (${isLog})" > /tmp/${name}.sql
 # prints a line per frozen part.
 clickhouse-client --multiquery --queries-file /tmp/${name}.sql > /tmp/${name}.log
-[ ! -s /tmp/${name}.log ] || [ -d ${folder}/store ] || { echo "its frozen data isn't in ${folder}." >&2; exit 1; }
 mkdir -p ${folder}
 # definitions, users & settings.
 for entry in *; do
@@ -76,7 +83,9 @@ done
 # everything of a table but its data, which are the folders on this level. Some files vanish while it runs.
 find store -mindepth 3 -maxdepth 3 ! -type d | while read -r file; do
   cp -a --parents "$file" ${folder}/ 2>/dev/null || [ ! -e "$file" ]
-done`),
+done`,
+                }),
+            ),
             { signal, untimed: true },
         );
         return { volume: this.volume, folder };

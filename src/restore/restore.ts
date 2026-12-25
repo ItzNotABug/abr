@@ -42,6 +42,8 @@ export interface RestoreResult {
     oldFolder: string | null;
     /** Files taken from there, as the backup didn't have them. */
     copiedFiles: string[];
+    /** How the services differ from those before, `null` if they don't. */
+    otherServices: string | null;
     /** How long Appwrite was off, in milliseconds. */
     downtime: number;
     /** `false` if Appwrite was started, but didn't answer for a few minutes. */
@@ -108,7 +110,8 @@ export async function restoreBackup(
     const temporary = new Temporary();
     const startedAt = Date.now();
     let oldFolder: string | null = null;
-    let copiedFiles: string[] = [];
+    let copiedFiles = removal.filesNotInBackup;
+    let otherServices: string | null = null;
     let changing = true;
     interrupt.onForce(() => {
         temporary.removeNow();
@@ -125,7 +128,9 @@ export async function restoreBackup(
                 progress.next();
                 progress.appwrite('stopped');
                 await removeInstall(removal);
-                if (removal.folder) oldFolder = await setFolderAside();
+                if (removal.folder) {
+                    oldFolder = await setFolderAside(removal.filesNotInBackup);
+                }
 
                 progress.next();
                 await createVolumes(volumes.keys());
@@ -146,11 +151,14 @@ export async function restoreBackup(
                         progress.moved(volume, size);
                     }
                 }
-                copiedFiles = await completeFolder(
+                const { copied, services } = await completeFolder(
                     dumps.length
                         ? '"abr restore" again'
                         : `"docker compose up -d" in ${appwriteDir()}`,
                 );
+                copiedFiles = [...copiedFiles, ...copied];
+                otherServices = compareServices(removal.services, services);
+                if (otherServices) progress.warn(otherServices);
                 await loadDumps(dumps, sizes, progress);
             },
         );
@@ -170,11 +178,30 @@ export async function restoreBackup(
 
     const downtime = Date.now() - startedAt;
     if (details) rememberDowntime(file, details, downtime);
-    return { oldFolder, copiedFiles, downtime, answers: isUp };
+    return { oldFolder, copiedFiles, otherServices, downtime, answers: isUp };
 }
 
 const incomplete =
     'Appwrite is incomplete now. Run "abr restore" again to replace it.';
+
+/** Tells what starts now that didn't before, & the other way round. `null` if it's the same, or nothing was here. */
+export function compareServices(
+    before: string[] | null,
+    after: string[],
+): string | null {
+    if (!before) return null;
+    const without = (all: string[], others: string[]) =>
+        all.filter((service) => !others.includes(service)).join(', ');
+    const started = without(after, before);
+    const gone = without(before, after);
+    const changes = [
+        ...(started ? [`also starts ${started}`] : []),
+        ...(gone ? [`doesn’t start ${gone}`] : []),
+    ];
+    return changes.length
+        ? `Unlike before, Appwrite ${changes.join(' & ')}. That’s how the backup’s Compose files have it.`
+        : null;
+}
 
 /** For the next restore's estimate, which works without it too. */
 function rememberDowntime(

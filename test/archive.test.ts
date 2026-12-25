@@ -68,9 +68,15 @@ describe('reading a backup', () => {
             `${mariadb}/`,
             `${mariadb}/mariadb.dump/`,
             `${mariadb}/mariadb.dump/first.sql.zst`,
+            `${mariadb}/mariadb.dump/complete`,
             `${mariadb}/mariadb.dump/.my-healthcheck.cnf`,
         ]);
         expect(contents.dumps.map(({ id }) => id)).toEqual(['mariadb']);
+    });
+
+    test('with a dump that isn’t complete', () => {
+        const dump = `${mariadb}/mariadb.dump/first.sql.zst`;
+        expect(() => read([...files, dump])).toThrow('dump is incomplete');
     });
 
     test('with a line that isn’t an entry', () => {
@@ -89,6 +95,9 @@ describe('reading a backup', () => {
         // a cold backup has the data itself, a dump next to it is old.
         const cold = [`${folder}/${dumpName}`, `${folder}/WiredTiger`];
         expect(read([...files, ...cold]).dumps).toEqual([]);
+        const parts = ['oplog.bson', 'complete'];
+        const now = parts.map((name) => `${folder}/mongodb.dump/${name}`);
+        expect(read([...files, ...now]).dumps).toHaveLength(1);
     });
 
     test.each([

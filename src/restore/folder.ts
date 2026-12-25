@@ -12,31 +12,43 @@ import { AbrError } from '../errors';
 
 const oldPrefix = 'appwrite-old-';
 
-/** Moves the `appwrite` folder aside & returns its new name. */
-export async function setFolderAside(): Promise<string> {
+/**
+ * Moves the `appwrite` folder aside & returns its new name.
+ *
+ * @param kept files that the backup lacks. Copied back at once, so that another try finds them if this one fails.
+ */
+export async function setFolderAside(kept: string[]): Promise<string> {
     const time = new Date().toISOString().slice(0, 19).replaceAll(':', '-');
     const target = path.join(process.cwd(), `${oldPrefix}${time}`);
     await rename(appwriteDir(), target);
+    for (const file of kept) {
+        fs.cpSync(path.join(target, file), path.join(appwriteDir(), file), {
+            recursive: true,
+        });
+    }
     return path.basename(target);
 }
 
 /**
- * Makes sure every file is there that the restored install starts with. Backups of ABR before 0.2 only have
- * `.env` & `docker-compose.yml`, so the others are copied from the folders that were set aside.
+ * Makes sure every file is there that the restored install starts with. Those that are still missing are copied from
+ * the folders that were set aside by earlier restores.
  *
  * @param nextStep what to do once the missing files were added by hand.
- * @returns the copied files. Fails with the names of the missing ones, as Docker would create folders in their place.
+ * @returns the copied files & the services that will start. Fails with the names of the missing files, as Docker would
+ * create folders in their place.
  */
-export async function completeFolder(nextStep: string): Promise<string[]> {
+export async function completeFolder(
+    nextStep: string,
+): Promise<{ copied: string[]; services: string[] }> {
     const dir = appwriteDir();
     const composePaths = composeFiles(dir).map((file) =>
         path.resolve(dir, file),
     );
-    return [
-        ...takeMissing(composePaths, nextStep),
-        // only Compose knows what the services mount, & it needs all of its own files first.
-        ...takeMissing(mountedPaths(await readCompose()), nextStep),
-    ];
+    const copied = takeMissing(composePaths, nextStep);
+    // only Compose knows what the services mount, & it needs all of its own files first.
+    const config = await readCompose();
+    copied.push(...takeMissing(mountedPaths(config), nextStep));
+    return { copied, services: Object.keys(config.services) };
 }
 
 function mountedPaths(config: ComposeConfig): string[] {

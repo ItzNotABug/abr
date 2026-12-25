@@ -14,7 +14,7 @@ import { AbrError, WrongPassphrase } from '../errors';
 import { formatDuration, formatTime } from '../format';
 import { currentInstall } from '../restore/removal';
 import { checkBackup, planRestore, restoreBackup } from '../restore/restore';
-import { shareable } from '../ui/text';
+import { missesOverride, noOverride, shareable } from '../ui/text';
 import { Cancelled, type Report, type Ui } from '../ui/ui';
 import { backup } from './backup';
 import { passphraseVariable, type Context } from './context';
@@ -48,10 +48,8 @@ export async function restore(
     }
 
     ui.begin('restore');
-    const { oldFolder, copiedFiles, downtime, answers } = await restoreBackup(
-        plan,
-        { passphrase, interrupt, progress: ui },
-    );
+    const { oldFolder, copiedFiles, otherServices, downtime, answers } =
+        await restoreBackup(plan, { passphrase, interrupt, progress: ui });
     return {
         title: answers
             ? 'Restore complete, Appwrite is running'
@@ -71,9 +69,11 @@ export async function restore(
                   ]),
             ...(copiedFiles.length
                 ? [
-                      `The backup didn’t have ${copiedFiles.join(', ')}, so ABR used the current ones.`,
+                      `The backup didn’t have ${copiedFiles.join(', ')}, so ABR kept this server’s.`,
                   ]
                 : []),
+            ...(otherServices ? [otherServices] : []),
+            ...(missesOverride(plan) ? [noOverride] : []),
             'On a new domain? Change it in appwrite/.env, then run "docker compose up -d" there.',
         ],
     };

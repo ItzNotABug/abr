@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
-import { appwriteDir, readCompose } from '../appwrite/compose';
+import * as path from 'node:path';
+import { appwriteDir, composeFiles, readCompose } from '../appwrite/compose';
 import { describeInstall, type Install } from '../appwrite/install';
 import {
     buildsVolume,
@@ -24,7 +25,9 @@ export interface Removal {
     }[];
     /** Whether there's an `appwrite` folder, which is kept under another name. */
     folder: boolean;
-    /** Files Appwrite uses now that the backup doesn't have. */
+    /** The services that Compose starts now, `null` if there's no working install. */
+    services: string[] | null;
+    /** Files Appwrite uses now that the backup doesn't have, so they're kept. */
     filesNotInBackup: string[];
     /** `true` if the backup has no compiled functions & sites, so the ones here stay. */
     keepsBuilds: boolean;
@@ -86,8 +89,14 @@ export async function findRemoval(contents: BackupContents): Promise<Removal> {
             })),
         ),
         folder: fs.existsSync(appwriteDir()),
-        filesNotInBackup: (install?.files ?? []).filter(
-            (file) => !contents.files.includes(file),
+        services: install?.services ?? null,
+        // a restore that failed halfway may have left only these.
+        filesNotInBackup: (
+            install?.files ?? composeFiles(appwriteDir())
+        ).filter(
+            (file) =>
+                !contents.files.includes(file) &&
+                fs.existsSync(path.join(appwriteDir(), file)),
         ),
         keepsBuilds,
     };

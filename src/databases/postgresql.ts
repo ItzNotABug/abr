@@ -66,6 +66,16 @@ while read -r id; do
   pg_dump --verbose --format=custom --compress=zstd:3 --file="$dump/$id.pgdump"
   kill $!
 done < "$dump/databases"`,
+            // by their number in the database, names can be anything.
+            tables: `for id in $(psql -At -c "SELECT oid ${ownDatabases}"); do
+  PGDATABASE=$(psql -At -c "SELECT datname FROM pg_database WHERE oid = $id") psql -At -c "SELECT '$id ' || c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind = 'r' AND relpersistence <> 't' AND nspname NOT IN ('pg_catalog', 'information_schema') AND NOT EXISTS (SELECT FROM pg_depend WHERE classid = 'pg_class'::regclass AND objid = c.oid AND deptype = 'e')"
+done`,
+            copied: `grep -q '^-- PostgreSQL database cluster dump complete' "$dump/globals.sql" || { echo 'the dump of the users has no end.' >&2; exit 1; }
+for id in $(cat "$dump/databases"); do
+  # reads all of it, the list alone is fine with a file that ends early.
+  pg_restore --file=/dev/null "$dump/$id.pgdump"
+  pg_restore --list "$dump/$id.pgdump" | awk -v id=$id '$4 == "TABLE" && $5 == "DATA" { print id, $3 }'
+done`,
             onNote(line) {
                 const [, bytes, copied] = /^@(\d+) (.+)$/.exec(line) ?? [];
                 if (copied) progress.at(copied, Number(bytes));

@@ -30,12 +30,14 @@ function split(dump: string) {
     const parts = Object.fromEntries(
         fs
             .readdirSync(target)
+            .filter((name) => name.endsWith('.zst'))
             .map((name) => [
                 name.replace('.sql.zst', ''),
                 fs.readFileSync(path.join(target, name), 'utf8'),
             ]),
     );
-    return { status, stderr, parts };
+    const tables = fs.readFileSync(path.join(target, 'tables'), 'utf8');
+    return { status, stderr, parts, tables };
 }
 
 const table = (name: string) =>
@@ -65,13 +67,14 @@ test('tables go apart from what comes before & after them', () => {
 test('code that looks like a dump stays where it is', () => {
     const body =
         '-- Table structure for table `ghost`\n-- Current Database: `ghost`\n-- Dump completed\n';
-    const { status, parts } = split(
+    const { status, parts, tables } = split(
         `${start}${table('orders')}DELIMITER ;;\nCREATE TRIGGER t AFTER INSERT ON orders FOR EACH ROW BEGIN\n${body}END ;;\nDELIMITER ;\n${table('items')}${end}`,
     );
     expect(status).toBe(0);
     expect(Object.keys(parts).sort()).toEqual(['first', 'last', 'tables-1']);
     expect(parts['tables-1']).toContain(body);
     expect(parts['tables-1']).toContain('CREATE TABLE `items`');
+    expect(tables).toBe('`shop`.`orders`\n`shop`.`items`\n');
 });
 
 test('a dump that ended early fails', () => {

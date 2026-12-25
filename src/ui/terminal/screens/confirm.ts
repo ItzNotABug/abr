@@ -1,7 +1,14 @@
 import { sum } from '../../../backup/backup';
 import { formatDuration, formatShortTime, formatSize } from '../../../format';
 import type { RestorePlan } from '../../../restore/restore';
-import { keptFacts, lostChanges, lostForGood, volumeLabel } from '../../text';
+import {
+    keptFacts,
+    lostChanges,
+    lostForGood,
+    missesOverride,
+    noOverride,
+    volumeLabel,
+} from '../../text';
 import { length, type Canvas, type Rect } from '../canvas';
 import { Choice } from '../choice';
 import { drawFacts, drawNote, type Fact } from '../panels';
@@ -253,6 +260,9 @@ function facts(plan: RestorePlan, deletes: boolean): Fact[] {
               ]
             : []),
         ...keptFacts(plan).map(([label, value]) => ({ label, value })),
+        ...(missesOverride(plan)
+            ? [{ label: 'Missing', value: noOverride, color: 'warn' as const }]
+            : []),
     ];
 }
 

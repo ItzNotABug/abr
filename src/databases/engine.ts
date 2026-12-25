@@ -59,8 +59,10 @@ export abstract class DatabaseEngine {
 
     /** Whether it can be the database with Appwrite's own data, so that a backup is worthless without one. */
     readonly holdsProjects: boolean = true;
-    /** The file or folder that snapshots hold instead of data files, loaded again by {@link loadDump}. */
+    /** The folder that snapshots hold instead of data files, loaded again by {@link loadDump}. */
     readonly dump: string | null = null;
+    /** The file that ABR before 0.2 wrote instead, which still has to load. */
+    readonly oldDump: string | null = null;
 
     /** Reads the database's container, `null` if there's none, e.g. after `docker compose down`. */
     async inspect(database: InstalledDatabase): Promise<LiveDatabase | null> {
@@ -160,9 +162,7 @@ export abstract class DatabaseEngine {
     protected async copyWithTools(
         live: LiveDatabase,
         { temporary, signal }: SnapshotOptions,
-        tools: {
-            /** For Bash. */
-            script: string;
+        tools: CheckedCopy & {
             args?: string[];
             /** Passed on by name, so that secrets stay out of `ps` & `docker inspect` on the server's side. */
             env?: Record<string, string>;
@@ -188,7 +188,7 @@ export abstract class DatabaseEngine {
                 command: [
                     'bash',
                     '-c',
-                    `set -eo pipefail\n${tools.script}\ndu -sb /snapshot`,
+                    `set -eo pipefail\n${checkedCopy(tools)}\n: > /snapshot/${this.dump}/${completeMark}\ndu -sb /snapshot`,
                     'bash',
                     ...(tools.args ?? []),
                 ],
@@ -197,6 +197,40 @@ export abstract class DatabaseEngine {
         );
         return { volume, folder: '', size: Number.parseInt(output, 10) };
     }
+}
+
+/** The last file of a dump. Without it, a restore refuses the dump before anything changes. */
+export const completeMark = 'complete';
+
+/** A copy that's compared with the server. All three are shell scripts, each table is a line in both lists. */
+export interface CheckedCopy {
+    script: string;
+    /** Prints the tables on the server. */
+    tables: string;
+    /** Prints the tables that really are in the copy, by reading what was written. */
+    copied: string;
+}
+
+/** The script, which fails if a table is missing in the copy. Those that came or went meanwhile don't count. */
+export function checkedCopy({ script, tables, copied }: CheckedCopy): string {
+    return `tables() {
+${tables}
+}
+copied() {
+${copied}
+}
+lists=$(mktemp -d)
+trap 'rm -rf "$lists"' EXIT
+tables > $lists/before
+${script}
+tables > $lists/after
+copied > $lists/copied
+for list in before after copied; do LC_ALL=C sort -u -o $lists/$list $lists/$list; done
+LC_ALL=C comm -12 $lists/before $lists/after | LC_ALL=C comm -23 - $lists/copied > $lists/missing
+if [ -s $lists/missing ]; then
+  echo "$(($(wc -l < $lists/missing))) of $(($(wc -l < $lists/before))) tables are missing in the copy, e.g. $(head -n 1 $lists/missing)." >&2
+  exit 1
+fi`;
 }
 
 interface ContainerInfo {

@@ -53,12 +53,15 @@ export class MariaDB extends DatabaseEngine {
 }
 # fails if a table is changed or deleted before it's dumped, so all of it again: only one transaction is one moment.
 dump "$1" || dump "$1" || dump "$1" || { cat /tmp/error >&2; exit 1; }
-# without them it's no backup.
-[ -s /snapshot/${this.dump}/first.sql.zst -a -s /snapshot/${this.dump}/last.sql.zst ] || { echo 'The dump is empty.' >&2; exit 1; }
 cd ${this.dataDir}
 for file in ${extraFiles}; do
   [ ! -f "$file" ] || cp -p "$file" /snapshot/${this.dump}/
 done`,
+            tables: `mariadb --host=127.0.0.1 --port=3306 --user=root --default-character-set=utf8mb4 -N -r -e "SELECT CONCAT('\\\`', REPLACE(table_schema, '\\\`', '\\\`\\\`'), '\\\`.\\\`', REPLACE(table_name, '\\\`', '\\\`\\\`'), '\\\`') FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('mysql', 'sys', 'information_schema', 'performance_schema')"`,
+            copied: `cd /snapshot/${this.dump}
+zstd -tq *.zst
+zstd -dcq last.sql.zst | tail -n 1 | grep -q '^-- Dump completed' || { echo 'the dump has no end.' >&2; exit 1; }
+cat tables`,
             onNote(line) {
                 const [, bytes, table] = /^@(\d+) (.+)$/.exec(line) ?? [];
                 if (table) progress.at(table, Number(bytes));

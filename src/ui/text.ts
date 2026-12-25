@@ -1,5 +1,5 @@
 import { composeKey } from '../appwrite/volumes';
-import type { BackupFile } from '../archive/library';
+import { lacksFiles, type BackupFile } from '../archive/library';
 import { sum } from '../backup/backup';
 import { engines } from '../databases';
 import { formatSize } from '../format';
@@ -88,9 +88,7 @@ export function keptFacts({
             ? ['The appwrite folder, renamed to appwrite-old-…']
             : []),
         ...(removal.filesNotInBackup.length
-            ? [
-                  `Files the backup lacks are used from there: ${removal.filesNotInBackup.join(', ')}`,
-              ]
+            ? [`${removal.filesNotInBackup.join(', ')}, as the backup has none`]
             : []),
         ...(removal.keepsBuilds
             ? ['Compiled functions and sites, this old backup has none']
@@ -98,6 +96,23 @@ export function keptFacts({
     ];
     return kept.map((value, i) => [i ? '' : 'Kept', value]);
 }
+
+/** Whether a backup can't tell if its server had an override, & there's none here either. */
+export function missesOverride({
+    file,
+    contents,
+    removal,
+}: RestorePlan): boolean {
+    return (
+        lacksFiles(file) &&
+        ![...contents.files, ...removal.filesNotInBackup].some((name) =>
+            name.startsWith('docker-compose.override.'),
+        )
+    );
+}
+
+export const noOverride =
+    'This old backup holds no docker-compose.override.yml. If its server had one, put it into the appwrite folder.';
 
 /** What a restore does to this server, as labelled lines. */
 export function removalFacts(
@@ -118,6 +133,7 @@ export function removalFacts(
         facts.push(['', `${lost}, for good. The backup doesn’t have it`]);
     }
     facts.push(...keptFacts(plan));
+    if (missesOverride(plan)) facts.push(['Missing', noOverride]);
     facts.push([
         'Restored',
         `${plural(contents.volumes.size, 'volume')} and ${plural(contents.files.length, 'file')}`,

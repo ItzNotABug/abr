@@ -2,7 +2,7 @@ import * as path from 'node:path';
 import { appwriteDir } from '../appwrite/compose';
 import { requiredFiles } from '../appwrite/install';
 import { isAppwriteVolume } from '../appwrite/volumes';
-import { engines, type DatabaseEngine } from '../databases';
+import { completeMark, engines, type DatabaseEngine } from '../databases';
 import type { Temporary } from '../docker/temporary';
 import { AbrError, DockerError, WrongPassphrase } from '../errors';
 import { checkpoint, gpg, helperImage, hostOwner, record } from './helper';
@@ -153,7 +153,8 @@ export class Listing {
     /** Where each volume starts in the archive. */
     readonly #volumes = new Map<string, number>();
     readonly #files = new Set<string>();
-    readonly #dumps = new Set<DatabaseEngine>();
+    /** Whether each dump is complete. */
+    readonly #dumps = new Map<DatabaseEngine, boolean>();
     /** Volumes that hold more than a dump, e.g. a cold backup with a forgotten dump next to the data. */
     readonly #filled = new Set<string>();
     readonly #unexpected = new Set<string>();
@@ -192,14 +193,19 @@ export class Listing {
     }
 
     #addToVolume(volume: string, name: string): void {
-        const dump = engines.find(
-            ({ volume: own, dump }) =>
+        const engine = engines.find(
+            ({ volume: own, dump, oldDump }) =>
                 own === volume &&
-                dump !== null &&
-                (name === dump || name.startsWith(`${dump}/`)),
+                [dump, oldDump].includes(name.split('/')[0] ?? ''),
         );
-        if (dump) this.#dumps.add(dump);
-        else this.#filled.add(volume);
+        if (!engine) {
+            this.#filled.add(volume);
+            return;
+        }
+        const isComplete =
+            name === engine.oldDump ||
+            name === `${engine.dump}/${completeMark}`;
+        this.#dumps.set(engine, isComplete || !!this.#dumps.get(engine));
     }
 
     contents(): BackupContents {
@@ -218,12 +224,17 @@ export class Listing {
         );
         if (!hasDatabase) throw refused('it has no database');
 
+        const dumps = [...this.#dumps].filter(
+            ([{ volume }]) => !this.#filled.has(volume),
+        );
+        for (const [{ name }, isComplete] of dumps) {
+            if (!isComplete) throw refused(`its ${name} dump is incomplete`);
+        }
+
         return {
             volumes: this.#sizes(),
             files: [...this.#files],
-            dumps: [...this.#dumps].filter(
-                ({ volume }) => !this.#filled.has(volume),
-            ),
+            dumps: dumps.map(([engine]) => engine),
         };
     }
 

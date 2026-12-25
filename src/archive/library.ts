@@ -25,6 +25,11 @@ export interface BackupFile {
     details: BackupDetails | null;
 }
 
+/** Backups of ABR before 0.2 only have `.env` & `docker-compose.yml` of the `appwrite` folder. */
+export function lacksFiles({ name }: BackupFile): boolean {
+    return name.includes('.tar.gz');
+}
+
 export function backupsDir(): string {
     return path.join(process.cwd(), 'backups');
 }

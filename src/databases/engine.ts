@@ -39,6 +39,8 @@ export interface CopyOptions {
     /** Removes what the copy needed. */
     temporary: Temporary;
     signal: AbortSignal;
+    /** What it's copied or loaded into. */
+    volume: string;
     /** Gets how much of the database is copied or loaded, from 0 to 1. */
     onProgress: (share: number) => void;
 }
@@ -164,13 +166,13 @@ export abstract class DatabaseEngine {
     }
 
     /**
-     * Runs the database's own tools next to it, with its network & data, writing into a new volume at `/snapshot`.
+     * Runs the database's own tools next to it, with its network & data, writing into an empty volume at `/snapshot`.
      *
      * @returns that volume, as the snapshot.
      */
     protected async copyWithTools(
         live: LiveDatabase,
-        { temporary, signal }: CopyOptions,
+        { temporary, signal, volume }: CopyOptions,
         tools: CheckedCopy & {
             /** Passed on by name, so that secrets stay out of `ps`. */
             env: Record<string, string>;
@@ -178,7 +180,6 @@ export abstract class DatabaseEngine {
             onNote?: (line: string) => boolean;
         },
     ): Promise<Snapshot> {
-        const volume = await temporary.volume(this.id);
         const { env } = tools;
         const output = await temporary.run(
             {

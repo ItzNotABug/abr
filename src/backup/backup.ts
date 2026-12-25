@@ -59,14 +59,19 @@ export async function createBackup({
     await requireNotPaused();
     requireData(install.databases, sizes);
     const databases = await findRunning(install, volumes, type, progress);
+    const frozen = databases.filter(
+        ({ engine }) => engine.method === 'snapshot',
+    );
+    const copies = databases.filter((database) => !frozen.includes(database));
     const snapshots = new Map<string, Snapshot>();
 
     progress.plan([
-        ...databases.map(
+        ...[...frozen, ...copies].map(
             ({ engine }) => `${verbs[engine.method]} ${engine.name}`,
         ),
         ...interruptionSteps[type.interruption].before,
-        'Write the file',
+        // it starts with what's frozen, while the others are copied.
+        copies.length ? 'Write the rest' : 'Write the file',
         ...interruptionSteps[type.interruption].after,
     ]);
     const dumped = databases.filter(({ engine }) => engine.method === 'dump');
@@ -80,6 +85,8 @@ export async function createBackup({
     let downtime = 0;
     let isUp = true;
     let writing = { bytes: 0, duration: 0 };
+    const failed = new AbortController();
+    let running: Promise<unknown>[] = [];
 
     interrupt.onForce(() => {
         warnLeft(temporary.removeNow(), progress);
@@ -87,21 +94,29 @@ export async function createBackup({
         warnDown(stack, progress);
     });
     try {
-        for (const { engine, live } of databases) {
-            const { volume } = engine;
-            const size = sizes.get(volume) ?? 0;
+        const options = {
+            temporary,
+            signal: AbortSignal.any([signal, failed.signal]),
+        };
+        for (const { engine, live } of frozen) {
             progress.next();
             const snapshot = await engine.snapshot(live, {
-                temporary,
-                signal,
-                onProgress: (share) => progress.moved(volume, share * size),
+                ...options,
+                volume: engine.volume,
+                onProgress() {},
             });
-            snapshots.set(volume, snapshot);
-            if (engine.dump) progress.moved(volume, size);
+            snapshots.set(engine.volume, snapshot);
         }
+        const pending = await Promise.all(
+            copies.map(async ({ engine, live }) => {
+                // the archive needs the volume before anything is in it.
+                const target = await temporary.volume(engine.id);
+                snapshots.set(engine.volume, { volume: target, folder: '' });
+                return { engine, live, target };
+            }),
+        );
 
-        // the last moment before the volumes are read, or can't change anymore.
-        if (type.interruption !== 'stop') await saveRedis(volumes, progress);
+        if (type.interruption === 'pause') await saveRedis(volumes, progress);
         if (type.interruption !== 'none') {
             progress.next();
             interruptedAt = Date.now();
@@ -117,40 +132,73 @@ export async function createBackup({
             await requireQuiet(install.databases);
         }
 
-        progress.next();
-        const writingSince = Date.now();
+        const first = [...frozen, ...copies].map(({ engine }) => engine.volume);
         const inFile = new Map(
-            volumes.map((volume) => [
+            [...new Set([...first, ...volumes])].map((volume) => [
                 volume,
-                snapshots.get(volume)?.size ?? sizes.get(volume) ?? 0,
+                sizes.get(volume) ?? 0,
             ]),
         );
-        const changed = await writeArchive(
+        let position = 0;
+        let rest = { position, since: 0 };
+        const copyAll = async () => {
+            for (const { engine, live, target } of pending) {
+                const { volume } = engine;
+                const size = sizes.get(volume) ?? 0;
+                progress.next();
+                const snapshot = await engine.snapshot(live, {
+                    ...options,
+                    volume: target,
+                    onProgress: (share) => progress.moved(volume, share * size),
+                });
+                inFile.set(volume, snapshot.size ?? 0);
+                progress.moved(volume, size);
+            }
+            // the last moment before the volumes are read.
+            if (type.interruption === 'none')
+                await saveRedis(volumes, progress);
+            progress.next();
+            rest = { position, since: Date.now() };
+        };
+        const follow = followVolumes(inFile, (volume, bytes) => {
+            // copied ones are done already.
+            if (!copies.some(({ engine }) => engine.volume === volume))
+                progress.moved(volume, bytes);
+        });
+        const copying = copyAll();
+        const archive = writeArchive(
             file,
             {
-                volumes,
+                volumes: [...inFile.keys()],
+                ready: frozen.map(({ engine }) => engine.volume),
+                others: copying,
                 snapshots,
                 files: install.files,
                 leftOut: measure.leftOut,
             },
             passphrase,
             temporary,
-            signal,
-            followVolumes(inFile, (volume, bytes) => {
-                // a dump's volume is done already.
-                if (snapshots.get(volume)?.size === undefined) {
-                    progress.moved(volume, bytes);
-                }
-            }),
+            options.signal,
+            (bytes) => {
+                position = bytes;
+                follow(bytes);
+            },
         );
+        running = [archive, copying];
+        await Promise.all(running);
+        const changed = await archive;
         for (const [volume, size] of sizes) progress.moved(volume, size);
         writing = {
-            bytes: sum(inFile.values()),
-            duration: Date.now() - writingSince,
+            // since nothing had to wait for a copy anymore.
+            bytes: sum(inFile.values()) - rest.position,
+            duration: Date.now() - rest.since,
         };
         requireUnchanged(changed, install.databases, snapshots);
         warnChanged(changed, progress);
     } catch (error) {
+        // the other one must not run on.
+        failed.abort();
+        await Promise.allSettled(running);
         await removePartial(file);
         throw error;
     } finally {

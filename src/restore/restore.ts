@@ -305,6 +305,7 @@ async function loadDumps(
         progress.next();
         await engine.loadDump(database, {
             ...options,
+            volume: engine.volume,
             onProgress: (share) => progress.moved(engine.volume, share * size),
         });
         progress.moved(engine.volume, size);

@@ -50,10 +50,12 @@ export class MongoDB extends DatabaseEngine {
             env: { ABR_USER: user, ABR_PASSWORD: password },
             // asked for on stdin, mongodump has no variable for it.
             script: `printf '%s\\n' "$ABR_PASSWORD" | mongodump --quiet --host=127.0.0.1 --username="$ABR_USER" --authenticationDatabase=admin --oplog --gzip --out=/snapshot/${this.dump}`,
+            onNote: (line) =>
+                line.endsWith('reading password from standard input'),
             tables: `mongosh --quiet --nodb --eval '${listCollections}'`,
             // the changes during the dump are written last.
-            copied: `cd /snapshot/${this.dump}
-[ -f oplog.bson ] || { echo 'the dump has no end.' >&2; exit 1; }
+            copied: `[ -f /snapshot/${this.dump}/oplog.bson ] || { echo 'the dump has no end.' >&2; exit 1; }
+cd /snapshot/${this.dump}
 find . -name '*.metadata.json.gz' | while IFS= read -r file; do
   [ ! -f "\${file%.metadata.json.gz}.bson.gz" ] || printf '%s\\0' "$file"
 done | xargs -0r zcat | grep -oE '"uuid":"[0-9a-f]+"' | cut -d'"' -f4`,

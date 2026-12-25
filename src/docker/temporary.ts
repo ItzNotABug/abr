@@ -84,14 +84,14 @@ export class Temporary {
 
     /** Removes everything, returns the volumes that could not be removed. */
     async remove(): Promise<string[]> {
-        // containers first, they use the volumes. `-v` takes their anonymous volumes too.
-        if (this.#containers.size) {
-            await ignore(docker(['rm', '-f', '-v', ...this.#containers]));
-        }
+        // containers first, they use the volumes.
+        await this.#removeContainers();
         for (const args of this.#undo) await ignore(docker(args));
 
         // a volume stays in use for a moment while its container is torn down.
         for (let attempt = 0; attempt < 10; attempt++) {
+            // again: Docker may only now have created the one of a stopped command.
+            await this.#removeContainers();
             for (const volume of this.#volumes) {
                 const removed = await docker(['volume', 'rm', '-f', volume])
                     .then(() => true)
@@ -102,6 +102,12 @@ export class Temporary {
             await wait(500);
         }
         return [...this.#volumes];
+    }
+
+    async #removeContainers(): Promise<void> {
+        if (this.#containers.size === 0) return;
+        // `-v` takes their anonymous volumes too.
+        await ignore(docker(['rm', '-f', '-v', ...this.#containers]));
     }
 
     /** {@link remove} for a forced exit, for up to a few seconds. */

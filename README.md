@@ -20,10 +20,10 @@ Works with Appwrite 1.8 and later, on MariaDB, MongoDB or PostgreSQL, with or wi
 You'll need Docker with Compose, on 64-bit Linux (not Alpine) or a Mac with Apple silicon. This README is for the beta:
 
 ```shell
-npm install -g @itznotabug/abr@beta
+bun install -g @itznotabug/abr@beta
 ```
 
-npm is only needed to install it. ABR is one program that runs without Node.js.
+npm works too. Neither is needed afterwards, ABR is one program that runs on its own.
 
 ## Usage
 
@@ -75,7 +75,7 @@ sudo sh -c 'umask 077; cat > /root/.abr-passphrase' # type it, then press Enter 
 Then add this with `sudo crontab -e`, with your own folder in place of `/root`. It makes a backup every night at 3:
 
 ```cron
-PATH=/usr/local/bin:/usr/bin:/bin
+PATH=/root/.bun/bin:/usr/local/bin:/usr/bin:/bin
 0 3 * * * cd /root && ABR_GPG_PASSPHRASE="$(cat /root/.abr-passphrase)" abr backup --type hot --encrypt >> /var/log/abr.log 2>&1
 ```
 

@@ -90,6 +90,8 @@ replace, and asks for the server's name. Nothing changes before that.
 Appwrite is off until the restore is done. Its volumes are replaced, and the `appwrite` folder is kept as
 `appwrite-old-<time>`. If a restore is interrupted, run it again.
 
+Backups made by older versions of ABR still restore. They hold less, and ABR says what's missing.
+
 Moved to a new domain? Update `.env`, then run `docker compose up -d` in `appwrite`.
 
 ## Encryption

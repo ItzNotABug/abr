@@ -85,6 +85,8 @@ export async function createBackup({
     let downtime = 0;
     let isUp = true;
     let writing = { bytes: 0, duration: 0 };
+    // whether its last save worked, as far as ABR knows.
+    let isRedisFine = true;
     const failed = new AbortController();
     let running: Promise<unknown>[] = [];
 
@@ -116,7 +118,14 @@ export async function createBackup({
             }),
         );
 
-        if (type.interruption === 'pause') await saveRedis(volumes, progress);
+        const save = async (command: 'save' | 'bgsave') => {
+            if (!volumes.includes(redisVolume)) return;
+            // if ABR is stopped meanwhile, only a `bgsave` goes on & can still fail.
+            isRedisFine = command === 'save';
+            isRedisFine = await saveRedis(command, progress, options.signal);
+        };
+        // the plain one is the quickest, & Appwrite pauses in a moment anyway.
+        if (type.interruption === 'pause') await save('save');
         if (type.interruption !== 'none') {
             progress.next();
             interruptedAt = Date.now();
@@ -133,8 +142,10 @@ export async function createBackup({
         }
 
         const first = [...frozen, ...copies].map(({ engine }) => engine.volume);
+        // Redis is next: it saves while the databases are written, & its jobs are as old as they are.
+        if (volumes.includes(redisVolume)) first.push(redisVolume);
         const inFile = new Map(
-            [...new Set([...first, ...volumes])].map((volume) => [
+            [...first, ...volumes].map((volume) => [
                 volume,
                 sizes.get(volume) ?? 0,
             ]),
@@ -157,9 +168,6 @@ export async function createBackup({
                 inFile.set(volume, snapshot.size ?? 0);
                 progress.moved(volume, size / 2);
             }
-            // the last moment before the volumes are read.
-            if (type.interruption === 'none')
-                await saveRedis(volumes, progress);
             progress.next();
             rest = { position, since: Date.now() };
         };
@@ -171,12 +179,20 @@ export async function createBackup({
             if (copy) progress.moved(volume, ((1 + bytes / copy) * size) / 2);
         });
         const copying = copyAll();
+        // after the copies, so that every job for what's in them is saved.
+        const saving =
+            type.interruption === 'none'
+                ? copying.then(() => save('bgsave'))
+                : copying;
         const archive = writeArchive(
             file,
             {
                 volumes: [...inFile.keys()],
-                ready: frozen.map(({ engine }) => engine.volume),
-                others: copying,
+                ready(volume) {
+                    if (snapshots.has(volume) && !copied.has(volume)) return;
+                    // a file uploaded during a copy is in the database, so it has to be there.
+                    return volume === redisVolume ? saving : copying;
+                },
                 snapshots,
                 files: install.files,
                 leftOut: measure.leftOut,
@@ -189,7 +205,7 @@ export async function createBackup({
                 follow(bytes);
             },
         );
-        running = [archive, copying];
+        running = [archive, copying, saving];
         await Promise.all(running);
         const changed = await archive;
         for (const [volume, size] of sizes) progress.moved(volume, size);
@@ -213,6 +229,8 @@ export async function createBackup({
             downtime = Date.now() - interruptedAt;
         }
         warnLeft(await temporary.remove(), progress);
+        // now that there's room again.
+        if (!isRedisFine) await reviveRedis(progress);
     }
 
     // after Appwrite is back, writing the last bytes to the disk can take a while.
@@ -276,16 +294,52 @@ function requireData(
     }
 }
 
-/** Redis only writes to its volume now & then, by default once an hour. Its queue has jobs that nobody may lose. */
-async function saveRedis(volumes: string[], progress: Progress): Promise<void> {
-    if (!volumes.includes(redisVolume)) return;
+/** Whether Redis says so about its saves. */
+const askRedis = `is() { redis-cli info persistence | grep -q "^$1"; }`;
+
+/**
+ * Redis only writes to its volume now & then, by default once an hour. Its queue has jobs that nobody may lose.
+ *
+ * @param command `save` stops Redis for everyone until it's done, which takes seconds with a few hundred MB.
+ * @returns whether it worked.
+ */
+async function saveRedis(
+    command: 'save' | 'bgsave',
+    progress: Progress,
+    signal: AbortSignal,
+): Promise<boolean> {
+    const script = `${askRedis}
+fail() { echo "$1."' "docker compose logs redis" says why.' >&2; exit 1; }
+# Redis may be at it already, & only does one at a time.
+while is rdb_bgsave_in_progress:1; do sleep 1; done
+answer=$(redis-cli -e ${command} 2>&1) || fail "$answer"
+while is rdb_bgsave_in_progress:1; do sleep 1; done
+is rdb_last_bgsave_status:ok || fail 'The save failed'`;
     try {
-        await compose(['exec', '-T', 'redis', 'redis-cli', '-e', 'save']);
+        await compose(['exec', '-T', 'redis', 'sh', '-c', script], { signal });
+        return true;
     } catch (error) {
+        if (signal.aborted) throw error;
         progress.warn(
             `Redis could not save its data first, so jobs in the queue may be missing in the backup: ${describe(error).message}`,
         );
+        return false;
     }
+}
+
+/** After a failed `bgsave`, Redis refuses every write until a save works. By itself, it may only try again in an hour. */
+async function reviveRedis(progress: Progress): Promise<void> {
+    const script = `${askRedis}
+is rdb_last_bgsave_status:err || exit 0
+while is rdb_bgsave_in_progress:1; do sleep 1; done
+is rdb_last_bgsave_status:ok || redis-cli -e save || echo refuses`;
+    const answer = await compose(['exec', '-T', 'redis', 'sh', '-c', script])
+        // it isn't running, so it has nothing to refuse.
+        .catch(() => '');
+    if (!answer.includes('refuses')) return;
+    progress.warn(
+        `Redis refuses every write until it can save again, so Appwrite doesn’t work. Free some space, then run "docker compose exec redis redis-cli save" in ${appwriteDir()}.`,
+    );
 }
 
 /** The running databases a hot backup has to copy first, none for the other types. */

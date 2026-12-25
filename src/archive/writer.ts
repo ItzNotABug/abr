@@ -17,10 +17,8 @@ import { partialPath } from './library';
 export interface ArchiveContents {
     /** In the order of the archive. */
     volumes: string[];
-    /** The volumes to read right away. */
-    ready: string[];
-    /** Fulfilled when the others can be read too. A file uploaded during a copy is in the database, so it has to be there. */
-    others: Promise<void>;
+    /** What to wait for before a volume is read, if anything. */
+    ready: (volume: string) => Promise<void> | undefined;
     /** Copies to archive in place of a volume's live files, by volume. */
     snapshots: Map<string, Snapshot>;
     /** Files from the `appwrite` folder, relative to it. */
@@ -111,7 +109,7 @@ ${steps.map((step) => `run ${step}`).join(' | ')}
 
 /** What to mount & what to tell tar, so that the archive has `backup/appwrite/<file>` & `backup/<volume>/…`. */
 function layOut(contents: ArchiveContents) {
-    const { volumes, ready, others, snapshots, files, leftOut } = contents;
+    const { volumes, ready, snapshots, files, leftOut } = contents;
     const mounts = files.map(
         (file) =>
             `${path.join(appwriteDir(), file)}:/backup/appwrite/${file}:ro`,
@@ -143,7 +141,7 @@ function layOut(contents: ArchiveContents) {
         // the files first, so they're found without reading the rest.
         yield `${passphrase}\nbackup/appwrite\n`;
         for (const [volume, source] of sources) {
-            if (!ready.includes(volume)) await others;
+            await ready(volume);
             yield `${source}\n`;
         }
         yield '\n';

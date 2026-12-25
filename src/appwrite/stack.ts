@@ -22,11 +22,17 @@ export class Stack {
         await compose(['pause', ...services]);
     }
 
-    async stop(): Promise<void> {
+    /** @param databases services that need time to write everything out. Docker kills the others after 10 seconds. */
+    async stop(databases: string[]): Promise<void> {
         this.#services = await list('running', 'restarting');
         if (this.#services.length === 0) return;
         this.#state = 'stopped';
-        await compose(['stop']);
+        const isDatabase = (service: string) => databases.includes(service);
+        const others = this.#services.filter((name) => !isDatabase(name));
+        const slow = this.#services.filter(isDatabase);
+        // without names, Compose would stop all of them.
+        if (others.length) await compose(['stop', ...others]);
+        if (slow.length) await compose(['stop', '--timeout', '120', ...slow]);
     }
 
     async bringBack(): Promise<void> {

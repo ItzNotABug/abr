@@ -103,7 +103,11 @@ export function startTunnel(program: string, port: number): Tunnel {
             '--url',
             `http://127.0.0.1:${port}`,
         ],
-        { stdio: ['ignore', 'ignore', 'pipe'] },
+        {
+            stdio: ['ignore', 'ignore', 'pipe'],
+            // it talks to the internet & doesn't need the passphrase.
+            env: { ...process.env, ABR_GPG_PASSPHRASE: undefined },
+        },
     );
     // the link would outlive ABR otherwise.
     const kill = () => child.kill('SIGKILL');

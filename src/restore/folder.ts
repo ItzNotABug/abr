@@ -82,7 +82,8 @@ export async function removeNewFolder(): Promise<void> {
     }
 }
 
-async function checkFolder(
+/** Fails if Appwrite couldn’t start with this folder. */
+export async function checkFolder(
     dir: string,
     { dumps }: BackupContents,
 ): Promise<NewFolder> {

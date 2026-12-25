@@ -160,6 +160,22 @@ const scenes: Record<string, (session: Session) => void> = {
             }),
         ),
     type: ({ ui }) => ask(ui.chooseBackup({}, overview)),
+    'type with folders that no backup has': ({ ui }) =>
+        ask(
+            ui.chooseBackup(
+                {},
+                {
+                    ...overview,
+                    install: {
+                        ...install,
+                        notCovered: [
+                            'the folder /srv/appwrite/data, used by appwrite and appwrite-worker-builds',
+                            'the volume shop',
+                        ],
+                    },
+                },
+            ),
+        ),
     passphrase: ({ ui }) => {
         ask(ui.chooseBackup({}, overview));
         ask(ui.askPassphrase('encrypt', 'The two aren’t the same.'));

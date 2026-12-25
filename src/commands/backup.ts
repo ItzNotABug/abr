@@ -10,7 +10,7 @@ import { formatDuration, formatSize } from '../format';
 import { Cancelled, type Overview, type Report, type Ui } from '../ui/ui';
 import { passphraseVariable, type Context } from './context';
 import { copyCommand } from './copy';
-import { measureInstall, readOverview } from './overview';
+import { measureInstall, readOverview, whileMeasuring } from './overview';
 
 export interface BackupCommand {
     type?: BackupType['id'];
@@ -23,19 +23,22 @@ export interface BackupCommand {
 export async function backup(
     options: BackupCommand,
     context: Context,
-    overview?: Overview,
+    known?: Overview,
 ): Promise<Report> {
     const { ui, interrupt } = context;
     await requireDocker();
     await acquireLock();
     const install = await readInstall();
 
-    const { type, encrypt } = await ui.chooseBackup(
-        {
-            type: backupTypes.find(({ id }) => id === options.type),
-            encrypt: options.encrypt,
-        },
-        overview ?? (await readOverview(context)),
+    const overview = known ?? (await readOverview());
+    const { type, encrypt } = await whileMeasuring(overview, context, () =>
+        ui.chooseBackup(
+            {
+                type: backupTypes.find(({ id }) => id === options.type),
+                encrypt: options.encrypt,
+            },
+            overview,
+        ),
     );
     // before Appwrite is paused or stopped.
     const passphrase = encrypt
@@ -88,9 +91,11 @@ function report(
     return {
         title: !answers
             ? 'Backup complete, but Appwrite doesn’t answer yet'
-            : downtime
-              ? `Backup complete, Appwrite was off for ${formatDuration(downtime)}`
-              : 'Backup complete, Appwrite was never off',
+            : notCovered.length
+              ? 'Backup complete, but something isn’t in it'
+              : downtime
+                ? `Backup complete, Appwrite was off for ${formatDuration(downtime)}`
+                : 'Backup complete, Appwrite was never off',
         failed: !answers,
         facts: [
             ['File', file.path],

@@ -106,7 +106,9 @@ export async function createBackup({
                 await stack.pause();
             } else {
                 progress.appwrite('stopped');
-                await stack.stop();
+                await stack.stop(
+                    install.databases.map(({ service }) => service),
+                );
             }
             await requireQuiet(install.databases);
         }

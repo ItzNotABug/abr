@@ -170,7 +170,7 @@ function drawThisBackup(
     const shortage =
         install && measure && checkSpace(measure, install.databases, type);
     const free = measure && formatSize(measure.folder.free);
-    const row = drawFacts(canvas, inner, [
+    let row = drawFacts(canvas, inner, [
         {
             label: 'Size',
             value: estimate?.size
@@ -193,6 +193,20 @@ function drawThisBackup(
         },
     ]);
     drawKey(canvas, inner.x + inner.width - 3, row - 1, 'E');
+    const [first, ...others] = install?.notCovered ?? [];
+    if (first) {
+        row = drawFacts(canvas, { ...inner, y: row }, [
+            {
+                label: 'Not in it',
+                value: others.length
+                    ? `${first} and ${others.length} more`
+                    : first,
+                color: 'warn',
+            },
+        ]);
+        // a small window only has room for one of them.
+        if (canvas.size === 'small') return;
+    }
     canvas.paragraph(
         { ...inner, y: row + 1 },
         encrypt

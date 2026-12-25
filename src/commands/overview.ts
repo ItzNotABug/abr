@@ -10,8 +10,8 @@ import { describe } from '../errors';
 import type { Overview } from '../ui/ui';
 import type { Context } from './context';
 
-/** Reads what's on this server. Its measure follows by itself, as large volumes take a while. */
-export async function readOverview({ interrupt }: Context): Promise<Overview> {
+/** Reads what's on this server, without its measure. */
+export async function readOverview(): Promise<Overview> {
     const overview: Overview = {
         install: null,
         problem: null,
@@ -21,18 +21,40 @@ export async function readOverview({ interrupt }: Context): Promise<Overview> {
     };
     if (!isInstalled()) return overview;
     try {
-        const install = await readInstall();
-        overview.install = install;
+        overview.install = await readInstall();
         overview.stack = await readStack();
-        // only for show, a backup measures again.
-        measureInstall(install, interrupt.signal).then(
-            (measured) => (overview.measure = measured),
-            () => {},
-        );
     } catch (error) {
         overview.problem = describe(error).message;
     }
     return overview;
+}
+
+/**
+ * Asks a question while the overview's measure is taken, which takes a while with large volumes. It's only for show, so
+ * the answer stops it: it would keep ABR from ending & a restore from removing the volumes.
+ */
+export async function whileMeasuring<T>(
+    overview: Overview,
+    { interrupt }: Context,
+    ask: () => Promise<T>,
+): Promise<T> {
+    if (!overview.install || overview.measure) return ask();
+    const stop = new AbortController();
+    const measuring = measureInstall(
+        overview.install,
+        AbortSignal.any([interrupt.signal, stop.signal]),
+    ).then(
+        (measure) => {
+            overview.measure = measure;
+        },
+        () => {},
+    );
+    try {
+        return await ask();
+    } finally {
+        stop.abort();
+        await measuring;
+    }
 }
 
 /** Measures the install's volumes that exist, the others belong to services that never started. */

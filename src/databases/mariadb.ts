@@ -49,10 +49,12 @@ export class MariaDB extends DatabaseEngine {
 # tables come & go meanwhile, then du fails, but what it counted is right.
 total=$(du -sb ${this.dataDir} 2>/dev/null | cut -f1 || true)
 while sleep 1; do echo "@$(du -sb /snapshot 2>/dev/null | cut -f1) \${total:-0}" >&2; done &
+# half of the cores, the others are for Appwrite.
+threads=$((($(nproc) + 1) / 2))
 # checks every page on the way. Reads the server's log often, as the server's last writes wait for that.
 copy() {
   find /snapshot -mindepth 1 -delete
-  mariadb-backup --backup --log-copy-interval=100 --target-dir=/snapshot --host=127.0.0.1 --port=3306 --user=root > /tmp/log 2>&1
+  mariadb-backup --backup --parallel=$threads --log-copy-interval=100 --target-dir=/snapshot --host=127.0.0.1 --port=3306 --user=root > /tmp/log 2>&1
 }
 fail() { tail -n 20 /tmp/log >&2; exit 1; }
 # fails if the server writes more in a moment than its log holds, so all of it again.

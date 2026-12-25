@@ -7,7 +7,7 @@ on:
 
 jobs:
   check:
-    name: Check
+    name: Run Lint
     runs-on: ubuntu-latest
 
     steps:

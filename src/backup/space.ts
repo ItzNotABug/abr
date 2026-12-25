@@ -3,36 +3,34 @@ import { findShortage, type Measure, type Shortage } from '../docker/disk';
 import { sum } from './backup';
 import type { BackupType } from './types';
 
-export interface SpaceProblem extends Shortage {
-    /** `true` if it can't work. Otherwise the backup may still fit, once it's compressed. */
-    certain: boolean;
-}
+/** The most a dump usually takes of its database's size on the disk, often it's below a tenth. */
+const dumpShare = 0.25;
 
 /**
- * Checks the disks before a backup, `null` if there's room.
+ * Checks the disks before a backup, `null` if there's room for sure.
  *
- * Copies of the databases are as large as the databases. How well a backup compresses isn't known before.
+ * How well data compresses isn't known before, so a shortage only means that it may not fit.
  */
 export function checkSpace(
     { sizes, docker, folder }: Measure,
     databases: InstalledDatabase[],
     type: BackupType,
-): SpaceProblem | null {
-    const copies =
+): Shortage | null {
+    const dumped = new Set(
         type.interruption === 'none'
-            ? sum(
-                  databases
-                      .filter(({ engine }) => engine.copiesData)
-                      .map(({ engine }) => sizes.get(engine.volume) ?? 0),
-              )
-            : 0;
-
-    const forCopies = findShortage([[docker, copies]]);
-    if (forCopies) return { ...forCopies, certain: true };
-
-    const forAll = findShortage([
-        [docker, copies],
-        [folder, sum(sizes.values())],
+            ? databases
+                  .filter(({ engine }) => engine.dump)
+                  .map(({ engine }) => engine.volume)
+            : [],
+    );
+    const inDumps = [...sizes].map(([volume, size]) =>
+        dumped.has(volume) ? size * dumpShare : 0,
+    );
+    const inFiles = [...sizes].map(([volume, size]) =>
+        dumped.has(volume) ? 0 : size,
+    );
+    return findShortage([
+        [docker, sum(inDumps)],
+        [folder, sum(inDumps) + sum(inFiles)],
     ]);
-    return forAll && { ...forAll, certain: false };
 }

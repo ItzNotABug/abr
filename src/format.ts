@@ -44,3 +44,17 @@ export function formatTime(date: Date): string {
     });
     return `${day}, ${time}`;
 }
+
+/** The same for lists, always 13 columns, e.g. ` 2 Dec, 06:25`. The year only shows for other years. */
+export function formatShortTime(date: Date): string {
+    const day = String(date.getDate()).padStart(2);
+    const month = date
+        .toLocaleDateString('en-GB', { month: 'short' })
+        .slice(0, 3);
+    const isThisYear = date.getFullYear() === new Date().getFullYear();
+    const time = date.toLocaleTimeString('en-GB', {
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+    return `${day} ${month}, ${isThisYear ? time : ` ${date.getFullYear()}`}`;
+}

@@ -11,10 +11,11 @@ import {
 } from '../src/archive/library';
 import { Listing } from '../src/archive/reader';
 
-/** What a backup holds, going by the names in it. */
+/** What a backup holds, going by the names in it. Every entry takes two blocks. */
 function read(names: string[]) {
     const listing = new Listing();
-    for (const name of names) listing.add(name);
+    names.forEach((name, i) => listing.add(`block ${i * 2}: ${name}`));
+    listing.add(`block ${names.length * 2}: ** Block of NULs **`);
     return listing.contents();
 }
 
@@ -32,12 +33,12 @@ describe('reading a backup', () => {
             'backup/appwrite-builds/app-1/build.tar.gz',
             'backup/appwrite_appwrite-certificates/',
         ]);
-        expect(contents.volumes).toEqual([
-            'appwrite_appwrite-mariadb',
-            'appwrite_appwrite-clickhouse',
-            'appwrite-builds',
+        expect([...contents.volumes]).toEqual([
+            ['appwrite_appwrite-mariadb', 2048],
+            ['appwrite_appwrite-clickhouse', 1024],
+            ['appwrite-builds', 1024],
             // empty volumes come back too.
-            'appwrite_appwrite-certificates',
+            ['appwrite_appwrite-certificates', 1024],
         ]);
         expect(contents.files).toEqual([
             '.env',
@@ -55,8 +56,30 @@ describe('reading a backup', () => {
             `/${mariadb}`,
             `/${mariadb}/ibdata1`,
         ]);
-        expect(contents.volumes).toEqual(['appwrite_appwrite-mariadb']);
+        expect([...contents.volumes.keys()]).toEqual([
+            'appwrite_appwrite-mariadb',
+        ]);
         expect(contents.files).toEqual(['.env', 'docker-compose.yml']);
+    });
+
+    test('with dumps of several files', () => {
+        const contents = read([
+            ...files,
+            `${mariadb}/`,
+            `${mariadb}/mariadb.dump/`,
+            `${mariadb}/mariadb.dump/first.sql.zst`,
+            `${mariadb}/mariadb.dump/.my-healthcheck.cnf`,
+        ]);
+        expect(contents.dumps.map(({ id }) => id)).toEqual(['mariadb']);
+    });
+
+    test('with a line that isn’t an entry', () => {
+        const listing = new Listing();
+        [...files, `${mariadb}/x`].forEach((name) =>
+            listing.add(`block 1: ${name}`),
+        );
+        listing.add('something else');
+        expect(() => listing.contents()).toThrow('something else');
     });
 
     test('with a dump of MongoDB', () => {

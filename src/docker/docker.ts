@@ -115,8 +115,11 @@ export function docker(
 }
 
 /** {@link docker} for commands that print one name per line. */
-export async function dockerList(args: string[]): Promise<string[]> {
-    return (await docker(args)).split('\n').filter(Boolean);
+export async function dockerList(
+    args: string[],
+    options?: DockerOptions,
+): Promise<string[]> {
+    return (await docker(args, options)).split('\n').filter(Boolean);
 }
 
 /** {@link docker} for a forced exit: blocks, for up to 5 seconds. Tells whether it worked. */

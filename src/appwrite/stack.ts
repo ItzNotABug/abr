@@ -1,3 +1,4 @@
+import { setTimeout as wait } from 'node:timers/promises';
 import { compose } from './compose';
 
 /** Stops or pauses the install's containers for a backup & brings back the ones that were running. */
@@ -41,14 +42,67 @@ export class Stack {
     }
 }
 
-/** Whether any of the install's containers is running. */
-export async function isRunning(): Promise<boolean> {
-    return (await list('running')).length > 0;
+/** What the install's containers are doing. */
+export interface StackState {
+    running: string[];
+    /** Services with a container that doesn't run. */
+    notRunning: string[];
+    /** How long the main one is up, in Docker's words, e.g. `12 days`. */
+    uptime: string | null;
+}
+
+export async function readStack(): Promise<StackState> {
+    const lines = await compose(['ps', '--all', '--format', 'json']);
+    const containers = lines
+        .split('\n')
+        .filter(Boolean)
+        .map((line): { Service: string; State: string; Status: string } =>
+            JSON.parse(line),
+        );
+    const names = (isRunning: boolean) =>
+        containers
+            .filter(({ State }) => (State === 'running') === isRunning)
+            .map(({ Service }) => Service);
+    const main = containers.find(({ Service }) => Service === 'appwrite');
+    return {
+        running: names(true),
+        notRunning: names(false),
+        uptime:
+            /^Up (?:About )?(.+?)(?: \(.+\))?$/.exec(main?.Status ?? '')?.[1] ??
+            null,
+    };
 }
 
 /** Starts Appwrite with its current Compose files. */
 export function start(): Promise<string> {
     return compose(['up', '-d']);
+}
+
+/** How long Appwrite may take to start, slow disks need a while. */
+const startLimit = 3 * 60 * 1000;
+
+/** Waits until Appwrite's API answers, `false` if it doesn't within a few minutes. */
+export async function answers(signal: AbortSignal): Promise<boolean> {
+    const deadline = Date.now() + startLimit;
+    // like its own healthcheck. PHP for images without curl.
+    const script = `host="Host: \${_APP_DOMAIN:-localhost}"; url=http://localhost/v1/health/version
+curl -fsS -m 5 -o /dev/null -H "$host" $url || php -r 'exit(file_get_contents($argv[2], false, stream_context_create(["http" => ["header" => $argv[1], "timeout" => 5]])) === false ? 1 : 0);' "$host" $url`;
+    while (Date.now() < deadline && !signal.aborted) {
+        const works = await compose([
+            'exec',
+            '-T',
+            'appwrite',
+            'sh',
+            '-c',
+            script,
+        ]).then(
+            () => true,
+            () => false,
+        );
+        if (works) return true;
+        await wait(1000);
+    }
+    return false;
 }
 
 async function list(...states: string[]): Promise<string[]> {

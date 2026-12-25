@@ -1,3 +1,4 @@
+import { compose } from '../appwrite/compose';
 import { docker, dockerList } from '../docker/docker';
 import type { Temporary } from '../docker/temporary';
 import { AbrError, Interrupted } from '../errors';
@@ -25,17 +26,27 @@ export interface LiveDatabase {
     env: Record<string, string>;
 }
 
-/** A consistent copy of a database's files. It goes into the backup in place of the live volume. */
+/** A consistent copy of a database, as its files or a dump. It goes into the backup in place of the live volume. */
 export interface Snapshot {
     volume: string;
     /** The folder in `volume` that holds the files, empty for all of it. */
     folder: string;
+    /** Its bytes, if they differ from the live volume's. */
+    size?: number;
+}
+
+export interface SnapshotOptions {
+    /** Removes the snapshot later. */
+    temporary: Temporary;
+    signal: AbortSignal;
+    /** Gets how much of the database is copied, from 0 to 1. */
+    onProgress: (share: number) => void;
 }
 
 /**
  * What ABR has to know about a database. One subclass per database, listed in `index.ts`.
  *
- * A snapshot restores like a plain copy of the volume, unless the engine has a {@link dumpFile}.
+ * A snapshot restores like a plain copy of the volume, unless the engine has a {@link dump}.
  */
 export abstract class DatabaseEngine {
     /** Its value of `_APP_DB_ADAPTER`. */
@@ -48,10 +59,8 @@ export abstract class DatabaseEngine {
 
     /** Whether it can be the database with Appwrite's own data, so that a backup is worthless without one. */
     readonly holdsProjects: boolean = true;
-    /** Whether a snapshot needs as much disk as the database. */
-    readonly copiesData: boolean = true;
-    /** The dump that snapshots hold instead of data files, loaded again by {@link loadDump}. */
-    readonly dumpFile: string | null = null;
+    /** The file or folder that snapshots hold instead of data files, loaded again by {@link loadDump}. */
+    readonly dump: string | null = null;
 
     /** Reads the database's container, `null` if there's none, e.g. after `docker compose down`. */
     async inspect(database: InstalledDatabase): Promise<LiveDatabase | null> {
@@ -87,20 +96,24 @@ export abstract class DatabaseEngine {
         return true;
     }
 
-    /** Takes a consistent copy while Appwrite keeps running. `temporary` removes it later. */
+    /** What a backup can go without, as patterns relative to the volume. The database makes it again. */
+    async disposable(_live: LiveDatabase): Promise<string[]> {
+        return [];
+    }
+
+    /** Takes a consistent copy while Appwrite keeps running. */
     async snapshot(
         live: LiveDatabase,
-        temporary: Temporary,
-        signal: AbortSignal,
+        options: SnapshotOptions,
     ): Promise<Snapshot> {
         try {
-            return await this.take(live, temporary, signal);
+            return await this.take(live, options);
         } catch (error) {
             if (error instanceof Interrupted) throw error;
             const reason = error instanceof Error ? error.message : error;
             throw new AbrError(
                 `${this.name} could not be copied: ${reason}`,
-                'Try a semi-hot or cold backup instead.',
+                'Choose "Pause it" (semi-hot) instead, it needs no dumps.',
                 { cause: error },
             );
         }
@@ -108,12 +121,36 @@ export abstract class DatabaseEngine {
 
     protected abstract take(
         live: LiveDatabase,
-        temporary: Temporary,
-        signal: AbortSignal,
+        options: SnapshotOptions,
     ): Promise<Snapshot>;
 
-    /** Loads a restored {@link dumpFile} into the empty database, before Appwrite starts. */
-    async loadDump(_service: string): Promise<void> {}
+    /** Loads a restored {@link dump} into the empty database & removes it, before Appwrite starts. */
+    async loadDump(
+        _database: InstalledDatabase,
+        _onProgress: (share: number) => void,
+    ): Promise<void> {}
+
+    /** Runs a Bash script in a container like the service's own, with its image, volumes & variables. */
+    protected async runInstead(
+        service: string,
+        script: string,
+        onNote?: (line: string) => boolean,
+    ): Promise<void> {
+        await compose(
+            [
+                'run',
+                '--rm',
+                '--no-deps',
+                '-T',
+                '--entrypoint',
+                'bash',
+                service,
+                '-c',
+                `set -eo pipefail\n${script}`,
+            ],
+            { onNote },
+        );
+    }
 
     /**
      * Runs the database's own tools next to it, with its network & data, writing into a new volume at `/snapshot`.
@@ -122,18 +159,21 @@ export abstract class DatabaseEngine {
      */
     protected async copyWithTools(
         live: LiveDatabase,
-        temporary: Temporary,
-        signal: AbortSignal,
+        { temporary, signal }: SnapshotOptions,
         tools: {
+            /** For Bash. */
             script: string;
+            args?: string[];
             /** Passed on by name, so that secrets stay out of `ps` & `docker inspect` on the server's side. */
             env?: Record<string, string>;
             input?: string;
+            /** Gets stderr line by line, returns `true` for lines that aren't errors. */
+            onNote?: (line: string) => boolean;
         },
     ): Promise<Snapshot> {
         const volume = await temporary.volume(this.id);
         const env = tools.env ?? {};
-        await temporary.run(
+        const output = await temporary.run(
             {
                 image: live.image,
                 role: this.id,
@@ -145,11 +185,17 @@ export abstract class DatabaseEngine {
                     `container:${live.container}`,
                     ...Object.keys(env).flatMap((name) => ['--env', name]),
                 ],
-                command: ['sh', '-c', `set -e\n${tools.script}`],
+                command: [
+                    'bash',
+                    '-c',
+                    `set -eo pipefail\n${tools.script}\ndu -sb /snapshot`,
+                    'bash',
+                    ...(tools.args ?? []),
+                ],
             },
-            { signal, env, input: tools.input },
+            { signal, env, input: tools.input, onNote: tools.onNote },
         );
-        return { volume, folder: '' };
+        return { volume, folder: '', size: Number.parseInt(output, 10) };
     }
 }
 

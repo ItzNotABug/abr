@@ -20,7 +20,8 @@
     "format": "prettier --write ."
   },
   "dependencies": {
-    "@opentui/core": "0.9.19"
+    "@opentui/core": "0.9.19",
+    "uqr": "0.1.3"
   },
   "devDependencies": {
     "@types/bun": "latest",

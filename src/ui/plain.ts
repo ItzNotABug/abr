@@ -1,13 +1,14 @@
-import { backupTypes, type BackupType } from '../backup/types';
-import type { SpaceProblem } from '../backup/space';
+import { sum } from '../backup/backup';
+import { backupTypes } from '../backup/types';
+import type { Shortage } from '../docker/disk';
 import { describe, UsageError } from '../errors';
 import { formatDuration, formatSize, formatTime } from '../format';
 import type { RestorePlan } from '../restore/restore';
 import { curlCommand, linkTo, shareUser } from '../share/link';
 import type { Download } from '../share/server';
 import type { Share } from '../share/share';
-import { amountText, lostForGood, removalFacts } from './text';
-import type { Report, Ui } from './ui';
+import { removalFacts } from './text';
+import type { BackupChoice, CommandName, Report, Ui } from './ui';
 
 /** Lines of text for scripts, cron & pipes. Nobody can answer, so every question names the option that does. */
 export class PlainUi implements Ui {
@@ -15,6 +16,8 @@ export class PlainUi implements Ui {
     #current = 0;
     #startedAt = 0;
     #percent = 0;
+    #total = 0;
+    readonly #moved = new Map<string, number>();
 
     async chooseCommand(): Promise<never> {
         throw new UsageError(
@@ -22,21 +25,22 @@ export class PlainUi implements Ui {
         );
     }
 
-    async chooseBackupType(): Promise<never> {
-        const ids = backupTypes.map(({ id }: BackupType) => id).join(', ');
-        throw new UsageError(
-            'Without a terminal, ABR can’t ask for the type of backup.',
-            `Add --type with one of ${ids}.`,
-        );
-    }
-
-    async chooseEncryption(): Promise<boolean> {
-        if (process.env.ABR_GPG_PASSPHRASE) {
+    async chooseBackup({
+        type,
+        encrypt,
+    }: Partial<BackupChoice>): Promise<BackupChoice> {
+        if (!type) {
+            throw new UsageError(
+                'Without a terminal, ABR can’t ask for the type of backup.',
+                `Add --type with one of ${backupTypes.map(({ id }) => id).join(', ')}.`,
+            );
+        }
+        if (encrypt === undefined && process.env.ABR_GPG_PASSPHRASE) {
             this.warn(
                 'ABR_GPG_PASSPHRASE is set, but backups are only encrypted with --encrypt.',
             );
         }
-        return false;
+        return { type, encrypt: encrypt ?? false };
     }
 
     async askPassphrase(
@@ -49,14 +53,14 @@ export class PlainUi implements Ui {
         );
     }
 
-    async chooseBackup(): Promise<never> {
+    async chooseFile(): Promise<never> {
         throw new UsageError(
             'Without a terminal, ABR can’t ask for the backup.',
             'Add --file with its name.',
         );
     }
 
-    async confirmSpace({ need, free }: SpaceProblem): Promise<never> {
+    async confirmSpace({ need, free }: Shortage): Promise<never> {
         throw new UsageError(
             `The backup may need ${formatSize(need)}, but only ${formatSize(free)} are free.`,
             'Free some space, or add --yes to try it anyway. Compressed, it may still fit.',
@@ -65,38 +69,50 @@ export class PlainUi implements Ui {
 
     async confirmRestore(plan: RestorePlan): Promise<never> {
         this.#facts(removalFacts(plan));
-        const lost = lostForGood(plan);
-        if (lost) this.warn(lost);
         throw new UsageError(
             'Without a terminal, ABR can’t ask whether to replace Appwrite.',
             'Add --yes if you want that.',
         );
     }
 
-    begin(title: string): void {
-        print(title);
+    begin(command: CommandName): void {
+        print(
+            { backup: 'Backup', restore: 'Restore', share: 'Share' }[command],
+        );
     }
 
     plan(steps: string[]): void {
         this.#steps = steps;
         this.#current = 0;
+        this.#percent = 0;
     }
 
     next(): void {
         this.#finishStep();
         this.#startedAt = Date.now();
-        this.#percent = 0;
         print(this.#steps[this.#current] ?? '');
         this.#current++;
     }
 
+    volumes(sizes: Map<string, number>): void {
+        this.#moved.clear();
+        this.#total = sum(sizes.values());
+    }
+
+    moved(volume: string, bytes: number): void {
+        this.#moved.set(volume, bytes);
+        this.amount(sum(this.#moved.values()), this.#total);
+    }
+
+    // the steps say it already.
+    appwrite(): void {}
+
     /** A line every tenth is enough for a log. */
-    amount(done: number, total?: number): void {
-        if (!total) return;
+    amount(done: number, total: number): void {
         const percent = Math.floor((done / total) * 10) * 10;
         if (percent <= this.#percent || percent >= 100) return;
         this.#percent = percent;
-        print(`  ${percent}%, ${amountText(done, total)}`);
+        print(`  ${percent}%, ${formatSize(done)} of ${formatSize(total)}`);
     }
 
     warn(message: string): void {
@@ -123,11 +139,12 @@ export class PlainUi implements Ui {
         );
     }
 
-    async showReport({ title, facts, notes }: Report): Promise<void> {
+    async showReport({ title, facts, notes, command }: Report): Promise<void> {
         this.#finishStep();
         print(`\n${title}`);
         this.#facts(facts);
         notes.forEach((note) => print(note));
+        if (command) print(`${command.purpose}\n${command.line}`);
     }
 
     async showError(error: unknown): Promise<void> {

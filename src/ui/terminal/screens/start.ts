@@ -1,0 +1,424 @@
+import { estimateBackup, roomForBackups } from '../../../backup/estimate';
+import { checkSpace } from '../../../backup/space';
+import { backupTypes } from '../../../backup/types';
+import { sum } from '../../../backup/backup';
+import { formatDuration, formatShortTime, formatSize } from '../../../format';
+import { ago, plural, shareable, timeSince } from '../../text';
+import type { CommandName, Overview } from '../../ui';
+import type { Canvas, Rect } from '../canvas';
+import { Choice, hasItems } from '../choice';
+import {
+    drawBackups,
+    drawContents,
+    drawFacts,
+    drawHistory,
+    drawHistoryAxis,
+    drawOptions,
+    drawVolumes,
+    type Fact,
+    type Option,
+} from '../panels';
+import { serverName, type Screen } from '../window';
+
+interface CommandOption extends Option {
+    command: CommandName;
+}
+
+const week = 7 * 24 * 60 * 60 * 1000;
+
+/** The first screen: whether everything is fine, what one can do & what that would mean. */
+export function startScreen(
+    overview: Overview,
+    onChoose: (command: CommandName) => void,
+    onQuit: () => void,
+): Screen {
+    const options = commandOptions(overview);
+    const choice = new Choice<CommandOption>(options);
+    return {
+        draw(canvas) {
+            const { width, height, size } = canvas;
+            const top = size === 'small' ? 4 : 5;
+            if (size === 'small') drawShortHeader(canvas, overview);
+            else drawHeader(canvas, overview);
+
+            const left = { small: 37, medium: 38, large: 48 }[size];
+            const right = Math.min(width, 160) - left - 3;
+            const upper = { small: 10, medium: 12, large: 15 }[size];
+            const lower = height - 2 - top - upper;
+            const at = (column: number, row: number): Rect => ({
+                x: column ? left + 2 : 1,
+                y: row ? top + upper : top,
+                width: column ? right : left,
+                height: row ? lower : upper,
+            });
+            drawOptions(
+                canvas,
+                canvas.panel(at(0, 0), 'What do you want to do?'),
+                choice,
+            );
+            drawBackupsPanel(canvas, at(0, 1), overview);
+            drawPreview[choice.selected.command](
+                canvas,
+                at(1, 0),
+                at(1, 1),
+                overview,
+            );
+        },
+        hints: () => [
+            { key: '↑↓', action: 'choose' },
+            { key: 'Enter', action: choice.selected.label.toLowerCase() },
+            { key: '?', action: 'all keys' },
+            { key: 'Q', action: 'quit' },
+        ],
+        onKey(key) {
+            choice.press(key);
+            const byLetter = options.find(
+                ({ right }) => right?.toLowerCase() === key.name,
+            );
+            if (byLetter) choice.select(byLetter);
+            if (key.name === 'return' || byLetter) {
+                onChoose(choice.selected.command);
+            }
+            if (key.name === 'q') onQuit();
+        },
+    };
+}
+
+function commandOptions({
+    install,
+    backups,
+}: Overview): [CommandOption, ...CommandOption[]] {
+    const backup: CommandOption = {
+        command: 'backup',
+        label: 'Back up',
+        detail: 'Save everything to a file',
+        right: 'B',
+    };
+    const others: [CommandOption, CommandOption] = [
+        {
+            command: 'restore',
+            label: 'Restore',
+            detail: backups.length
+                ? `Go back to one of ${plural(backups.length, 'backup')}`
+                : 'Needs a backup in backups/',
+            right: 'R',
+        },
+        {
+            command: 'share',
+            label: 'Share',
+            detail: 'Send one through a link',
+            right: 'S',
+        },
+    ];
+    return install ? [backup, ...others] : others;
+}
+
+/** Whether there's a backup to fall back on, the reason people open ABR. */
+function safety({ install, problem, backups, measure }: Overview): {
+    text: string;
+    isFine: boolean;
+} {
+    const last = backups[0]?.createdAt;
+    if (!install) {
+        return problem
+            ? { text: '! This Appwrite can’t be backed up', isFine: false }
+            : { text: 'There’s no Appwrite in this folder', isFine: true };
+    }
+    if (!last) return { text: '! No backup yet', isFine: false };
+    const [hot] = backupTypes;
+    if (hot && measure && checkSpace(measure, install.databases, hot)) {
+        return {
+            text: '! The disk may have no room for the next backup',
+            isFine: false,
+        };
+    }
+    const isOld = Date.now() - last.getTime() > week;
+    return {
+        text: `${isOld ? '! ' : ''}Last backup ${ago(last)}`,
+        isFine: !isOld,
+    };
+}
+
+function describeStack({ install, stack, problem }: Overview): {
+    text: string;
+    isFine: boolean;
+} {
+    if (!install) {
+        return {
+            text:
+                problem ??
+                'You can restore one here, or run abr next to the appwrite folder.',
+            isFine: !problem,
+        };
+    }
+    const name = `Appwrite ${install.version}`;
+    if (!stack?.running.length) {
+        return { text: `${name} is stopped`, isFine: false };
+    }
+    const [first, ...others] = stack.notRunning;
+    if (first) {
+        const all = stack.running.length + stack.notRunning.length;
+        return {
+            text: `${name}: ${stack.running.length} of ${all} containers run, not ${first}${others.length ? ` and ${others.length} more` : ''}`,
+            isFine: false,
+        };
+    }
+    return {
+        text: [
+            `${name} is running`,
+            plural(stack.running.length, 'container'),
+            ...(stack.uptime ? [`up ${stack.uptime}`] : []),
+        ].join(', '),
+        isFine: true,
+    };
+}
+
+function describeRoom({ measure, backups }: Overview): string {
+    if (!measure) return '';
+    const { free } = measure.folder;
+    const last = backups[0];
+    const more = last ? roomForBackups(free, last.size) : 0;
+    return `${formatSize(free)} free${more ? `, room for about ${more} more` : ''}`;
+}
+
+function drawHeader(canvas: Canvas, overview: Overview): void {
+    canvas.large(1, 1, 'ABR', 'accent');
+    const x = 19;
+    const end = canvas.width - 1;
+    const { text, isFine } = safety(overview);
+    canvas.text(x, 1, text, { bold: true, color: isFine ? 'text' : 'warn' });
+    canvas.textRight(end, 1, serverName, { color: 'soft' });
+
+    const stack = describeStack(overview);
+    const start = overview.install
+        ? canvas.text(x, 2, stack.isFine ? '● ' : '! ', {
+              color: stack.isFine ? 'good' : 'warn',
+          })
+        : x;
+    canvas.text(start, 2, stack.text, { color: 'soft', max: end - start });
+    const room = describeRoom(overview);
+    canvas.text(
+        x,
+        3,
+        room && `${room} backups`.replace(/(free) backups$/, '$1'),
+        {
+            color: 'muted',
+        },
+    );
+}
+
+function drawShortHeader(canvas: Canvas, overview: Overview): void {
+    const end = canvas.width - 1;
+    canvas.fill({ x: 0, y: 0, width: canvas.width, height: 1 }, 'raised');
+    const on = 'raised';
+    canvas.text(1, 0, 'ABR', { on, color: 'accent', bold: true });
+    const { text, isFine } = describeStack(overview);
+    const start = overview.install
+        ? canvas.text(6, 0, isFine ? '● ' : '! ', {
+              on,
+              color: isFine ? 'good' : 'warn',
+          })
+        : 6;
+    canvas.text(start, 0, text, {
+        on,
+        max: end - start - serverName.length - 2,
+    });
+    canvas.textRight(end, 0, serverName, { on, color: 'muted' });
+    const state = safety(overview);
+    canvas.text(1, 2, state.text, {
+        bold: true,
+        color: state.isFine ? 'text' : 'warn',
+    });
+    canvas.textRight(end, 2, describeRoom(overview), { color: 'muted' });
+}
+
+function drawBackupsPanel(
+    canvas: Canvas,
+    rect: Rect,
+    { backups }: Overview,
+): void {
+    const inner = canvas.panel(rect, 'Backups', {
+        right: String(backups.length),
+    });
+    if (!backups.length) {
+        canvas.paragraph(inner, 'None in the backups folder yet.', {
+            color: 'muted',
+        });
+        return;
+    }
+    const isSmall = canvas.size === 'small';
+    const above = isSmall ? 0 : 3;
+    if (!isSmall) {
+        drawHistory(canvas, inner.x, inner.y, backups);
+        drawHistoryAxis(canvas, inner.x, inner.y + 1);
+    }
+    drawBackups(
+        canvas,
+        { ...inner, y: inner.y + above, height: inner.height - above },
+        backups,
+    );
+}
+
+type Preview = (
+    canvas: Canvas,
+    upper: Rect,
+    lower: Rect,
+    overview: Overview,
+) => void;
+
+/** What each choice means, before one takes it. */
+const drawPreview: Record<CommandName, Preview> = {
+    backup(canvas, upper, lower, { install, measure, backups }) {
+        if (!install) return;
+        const { volumes, databases } = install;
+        const isSmall = canvas.size === 'small';
+        const bytes = measure && sum(measure.sizes.values());
+        drawVolumes(
+            canvas,
+            canvas.panel(upper, 'What gets saved', {
+                right: !bytes
+                    ? 'measuring'
+                    : isSmall
+                      ? formatSize(bytes)
+                      : `${formatSize(bytes)} in ${plural(volumes.length, 'volume')}`,
+            }),
+            volumes,
+            measure?.sizes ?? null,
+            backups[0]?.details?.volumes,
+        );
+
+        const inner = canvas.panel(lower, 'This backup');
+        const [hot] = backupTypes;
+        const estimate = hot && estimateBackup(hot, backups, bytes);
+        const size = estimate?.size ?? null;
+        const facts: Fact[] = [
+            {
+                label: 'Size',
+                value: size
+                    ? `about ${formatSize(size)}${isSmall ? '' : ', like the last one'}`
+                    : 'known afterwards',
+            },
+            ...(estimate
+                ? [
+                      {
+                          label: 'Time',
+                          value: `about ${formatDuration(estimate.duration)}`,
+                      },
+                  ]
+                : []),
+            {
+                label: 'Downtime',
+                value: isSmall ? 'none' : 'none, unless you want it',
+            },
+        ];
+        const row = drawFacts(canvas, inner, facts);
+        if (!measure) return;
+        const shortage = hot && checkSpace(measure, databases, hot);
+        const { free, size: all } = measure.folder;
+        const y = isSmall ? row : row + 1;
+        const width = Math.min(inner.width - 12, 40);
+        canvas.text(inner.x, y, 'Disk', { color: 'muted' });
+        canvas.bar(
+            inner.x + 12,
+            y,
+            width,
+            (all - free + (size ?? 0)) / all,
+            shortage ? 'warn' : 'accent',
+        );
+        canvas.bar(
+            inner.x + 12,
+            y,
+            Math.floor(((all - free) / all) * width),
+            1,
+            'other',
+        );
+        canvas.text(
+            inner.x + 12,
+            y + 1,
+            size
+                ? `${isSmall ? '' : `${formatSize(free)} free, `}${formatSize(Math.max(0, free - size))} ${isSmall ? 'free ' : ''}after it`
+                : `${formatSize(free)} free`,
+            { color: shortage ? 'warn' : 'soft' },
+        );
+    },
+
+    restore(canvas, upper, lower, { install, backups }) {
+        const [newest] = backups;
+        if (!newest) {
+            canvas.paragraph(
+                canvas.panel(upper, 'Restore'),
+                'ABR looks for backups in the backups folder next to appwrite. Copy one there first.',
+                { color: 'soft' },
+            );
+            canvas.panel(lower, '');
+            return;
+        }
+        const { createdAt, details, size, encrypted } = newest;
+        const map = canvas.panel(upper, 'The newest backup', {
+            right: createdAt ? formatShortTime(createdAt).trim() : undefined,
+        });
+        if (details) {
+            drawContents(canvas, map, new Map(Object.entries(details.volumes)));
+        } else {
+            canvas.paragraph(
+                map,
+                encrypted
+                    ? `${formatSize(size)}. What’s in it shows after the passphrase.`
+                    : `${formatSize(size)}. What’s in it shows after a check.`,
+                { color: 'soft' },
+            );
+        }
+        const off = details?.restoreDowntime;
+        drawFacts(canvas, canvas.panel(lower, 'This restore'), [
+            ...(install && createdAt
+                ? [
+                      {
+                          label: 'You lose',
+                          value: `${timeSince(createdAt)} of changes`,
+                          color: 'warn' as const,
+                      },
+                  ]
+                : []),
+            {
+                label: 'Downtime',
+                value: `until it’s done${off ? `, ${formatDuration(off)} last time` : ''}`,
+            },
+            ...(encrypted
+                ? [{ label: 'Asks for', value: 'the backup’s passphrase' }]
+                : []),
+            {
+                label: 'First',
+                value: 'you choose a backup, ABR checks it and asks again',
+            },
+        ]);
+    },
+
+    share(canvas, upper, lower, { backups }) {
+        const encrypted = shareable(backups);
+        const list = canvas.panel(upper, 'Encrypted backups', {
+            right: String(encrypted.length),
+        });
+        if (hasItems(encrypted)) drawBackups(canvas, list, encrypted);
+        else {
+            canvas.paragraph(
+                list,
+                'Only encrypted backups can be shared, as the link goes through Cloudflare. Make one first.',
+                { color: 'warn' },
+            );
+        }
+        drawFacts(canvas, canvas.panel(lower, 'This link'), [
+            {
+                label: 'Open for',
+                value: '15 minutes, or as long as --expires says',
+            },
+            {
+                label: 'They need',
+                value: 'the link, its password and the backup’s passphrase',
+            },
+            {
+                label: 'Through',
+                value: 'a temporary Cloudflare tunnel, no port is opened',
+            },
+        ]);
+    },
+};

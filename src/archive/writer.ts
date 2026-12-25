@@ -20,6 +20,8 @@ export interface ArchiveContents {
     snapshots: Map<string, Snapshot>;
     /** Files from the `appwrite` folder, relative to it. */
     files: string[];
+    /** Patterns of what stays out, as `<volume>/<path>`. */
+    leftOut: string[];
 }
 
 /** tar's words for a file that changed while it was read, which is normal in the volumes of a running Appwrite. */
@@ -98,7 +100,7 @@ for code in "\${codes[@]:1}"; do [ "$code" -eq 0 ] || exit 1; done
 }
 
 /** What to mount & what to tell tar, so that the archive has `backup/appwrite/<file>` & `backup/<volume>/…`. */
-function layOut({ volumes, snapshots, files }: ArchiveContents) {
+function layOut({ volumes, snapshots, files, leftOut }: ArchiveContents) {
     const mounts = files.map(
         (file) =>
             `${path.join(appwriteDir(), file)}:/backup/appwrite/${file}:ro`,
@@ -125,7 +127,8 @@ function layOut({ volumes, snapshots, files }: ArchiveContents) {
             sources.push(`backup/${volume}`);
         }
     }
-    return { mounts, tarArgs: [...renames, '--', ...sources] };
+    const excludes = leftOut.map((pattern) => `--exclude=backup/${pattern}`);
+    return { mounts, tarArgs: [...excludes, ...renames, '--', ...sources] };
 }
 
 /** Gives a complete archive its final name, once it's safely on the disk. */

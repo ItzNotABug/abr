@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { readDetails, type BackupDetails } from './details';
 
 /** Compressed with zstd, or gzip before ABR 0.2. */
 const extensions = ['.tar.zst', '.tar.gz'];
@@ -20,6 +21,8 @@ export interface BackupFile {
     /** In bytes. */
     size: number;
     encrypted: boolean;
+    /** `null` for backups from older versions of ABR, or copied without their file. */
+    details: BackupDetails | null;
 }
 
 export function backupsDir(): string {
@@ -54,6 +57,7 @@ export function describeBackup(file: string): BackupFile {
             : null,
         size: fs.statSync(file).size,
         encrypted: isEncrypted(name),
+        details: readDetails(file),
     };
 }
 

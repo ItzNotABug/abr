@@ -8,15 +8,17 @@ import { AbrError, DockerError, WrongPassphrase } from '../errors';
 import { checkpoint, gpg, helperImage, hostOwner, record } from './helper';
 import { isEncrypted, type BackupFile } from './library';
 
+/** tar counts positions in blocks of this size. */
+const blockSize = 512;
+
 /** What a backup holds, checked & safe to restore. */
 export interface BackupContents {
-    volumes: string[];
+    /** Each volume's bytes in the archive, in its order. */
+    volumes: Map<string, number>;
     /** Files for the `appwrite` folder, relative to it. */
     files: string[];
     /** Databases that come as a dump, which has to be loaded. */
     dumps: DatabaseEngine[];
-    /** The disk it takes once it's restored, in bytes. */
-    size: number;
 }
 
 interface ReadOptions {
@@ -24,7 +26,7 @@ interface ReadOptions {
     passphrase: string | null;
     temporary: Temporary;
     signal: AbortSignal;
-    /** Gets the bytes of the file read so far. */
+    /** Gets how far it is, in bytes: of the file for {@link readBackup}, of the unpacked archive for {@link extractBackup}. */
     onProgress: (bytes: number) => void;
 }
 
@@ -35,13 +37,16 @@ export async function readBackup(
 ): Promise<BackupContents> {
     const listing = new Listing();
     try {
-        // `-P`: names in older backups start with `/`, tar would warn about each.
         await runTar(
             file,
-            `-tP --checkpoint=${checkpoint} --checkpoint-action='echo=%u'`,
-            [],
+            {
+                // `-P`: names in older backups start with `/`, tar would warn about each.
+                // `-R`: with the position of each, in blocks.
+                args: '-tPR',
+                onLine: (line) => listing.add(line),
+                onRead: options.onProgress,
+            },
             options,
-            listing,
         );
     } catch (error) {
         if (!(error instanceof DockerError)) throw error;
@@ -62,34 +67,47 @@ export async function readBackup(
 /** Extracts a backup into its volumes & the `appwrite` folder, as root to keep each file's owner. */
 export async function extractBackup(
     file: BackupFile,
-    volumes: string[],
+    volumes: Iterable<string>,
     options: ReadOptions,
 ): Promise<void> {
     await runTar(
         file,
-        '-x -C /restore --numeric-owner',
-        [
-            ...volumes.map((volume) => `${volume}:/restore/backup/${volume}`),
-            // docker creates the folder, as root.
-            `${appwriteDir()}:/restore/backup/appwrite`,
-        ],
+        {
+            args: `-x -C /restore --numeric-owner --checkpoint=${checkpoint} --checkpoint-action='echo=%u'`,
+            mounts: [
+                ...[...volumes].map(
+                    (volume) => `${volume}:/restore/backup/${volume}`,
+                ),
+                // docker creates the folder, as root.
+                `${appwriteDir()}:/restore/backup/appwrite`,
+            ],
+            onUnpacked: options.onProgress,
+        },
         options,
     );
+}
+
+interface TarRun {
+    args: string;
+    mounts?: string[];
+    onLine?: (line: string) => void;
+    /** Gets the bytes of the file read so far. */
+    onRead?: (bytes: number) => void;
+    /** Gets the bytes of the archive unpacked so far. */
+    onUnpacked?: (bytes: number) => void;
 }
 
 /** Streams a backup through GPG & its decompression into tar. */
 async function runTar(
     file: BackupFile,
-    tarArgs: string,
-    mounts: string[],
-    { passphrase, temporary, signal, onProgress }: ReadOptions,
-    listing?: Listing,
+    { args, mounts = [], onLine, onRead, onUnpacked }: TarRun,
+    { passphrase, temporary, signal }: ReadOptions,
 ): Promise<void> {
     const steps = [
         ...(isEncrypted(file.name) ? [`${gpg} --decrypt <&4`] : []),
         `${file.name.includes('.tar.zst') ? 'zstd' : 'gzip'} -dcq${isEncrypted(file.name) ? '' : ' <&4'}`,
         // reads on after tar's end, as the checksums come last.
-        `{ tar ${tarArgs}; code=$?; cat > /dev/null; exit $code; }`,
+        `{ tar ${args}; code=$?; cat > /dev/null; exit $code; }`,
     ];
     await temporary.run(
         {
@@ -114,12 +132,12 @@ ${steps.join(' | ')} || exit 1
         {
             signal,
             input: passphrase ?? '',
-            onLine: (name) => listing?.add(name),
+            onLine,
             onNote(line) {
                 const position = /^@(\d+)$/.exec(line)?.[1];
-                if (position) onProgress(Number(position));
+                if (position) onRead?.(Number(position));
                 const blocks = /^tar: (\d+)$/.exec(line)?.[1];
-                if (blocks) listing?.setSize(Number(blocks) * record);
+                if (blocks) onUnpacked?.(Number(blocks) * record);
                 return Boolean(position || blocks);
             },
         },
@@ -132,19 +150,27 @@ ${steps.join(' | ')} || exit 1
  * Only Appwrite's own volumes & files for the `appwrite` folder pass, as `backup/<volume>/…` & `backup/appwrite/…`.
  */
 export class Listing {
-    readonly #volumes = new Set<string>();
+    /** Where each volume starts in the archive. */
+    readonly #volumes = new Map<string, number>();
     readonly #files = new Set<string>();
     readonly #dumps = new Set<DatabaseEngine>();
     /** Volumes that hold more than a dump, e.g. a cold backup with a forgotten dump next to the data. */
     readonly #filled = new Set<string>();
     readonly #unexpected = new Set<string>();
-    #size = 0;
+    #end = 0;
 
-    setSize(bytes: number): void {
-        this.#size = bytes;
+    /** @param line from `tar -tR`: `block 17: backup/…`, & one without a name at the archive's end. */
+    add(line: string): void {
+        const [, block, name] = /^block (\d+): (.*)$/.exec(line) ?? [];
+        if (name === undefined) {
+            this.#unexpected.add(line);
+            return;
+        }
+        this.#end = Number(block) * blockSize;
+        if (name !== '** Block of NULs **') this.#sort(name);
     }
 
-    add(name: string): void {
+    #sort(name: string): void {
         // tar drops empty parts too, as in `/backup` or `backup//x`.
         const parts = name.split('/').filter(Boolean);
         const [root, folder, child] = parts;
@@ -156,7 +182,9 @@ export class Listing {
             // folders end with a slash, or are listed before what's in them.
             if (child) this.#files.add(parts.slice(2).join('/'));
         } else if (folder && isAppwriteVolume(folder)) {
-            this.#volumes.add(folder);
+            if (!this.#volumes.has(folder)) {
+                this.#volumes.set(folder, this.#end);
+            }
             if (child) this.#addToVolume(folder, parts.slice(2).join('/'));
         } else if (folder) {
             this.#unexpected.add(`backup/${folder}`);
@@ -165,7 +193,10 @@ export class Listing {
 
     #addToVolume(volume: string, name: string): void {
         const dump = engines.find(
-            (engine) => engine.volume === volume && engine.dumpFile === name,
+            ({ volume: own, dump }) =>
+                own === volume &&
+                dump !== null &&
+                (name === dump || name.startsWith(`${dump}/`)),
         );
         if (dump) this.#dumps.add(dump);
         else this.#filled.add(volume);
@@ -188,13 +219,23 @@ export class Listing {
         if (!hasDatabase) throw refused('it has no database');
 
         return {
-            volumes: [...this.#volumes],
+            volumes: this.#sizes(),
             files: [...this.#files],
             dumps: [...this.#dumps].filter(
                 ({ volume }) => !this.#filled.has(volume),
             ),
-            size: this.#size,
         };
+    }
+
+    /** ABR writes one volume after the other, so each ends where the next one starts. */
+    #sizes(): Map<string, number> {
+        const volumes = [...this.#volumes];
+        return new Map(
+            volumes.map(([volume, start], i) => [
+                volume,
+                (volumes[i + 1]?.[1] ?? this.#end) - start,
+            ]),
+        );
     }
 }
 

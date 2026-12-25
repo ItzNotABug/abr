@@ -1,10 +1,15 @@
 /** The ways to make a backup. They differ in what happens to Appwrite meanwhile. */
 export interface BackupType {
     id: 'hot' | 'semi-hot' | 'cold';
+    /** What happens to Appwrite. */
     name: string;
     /** What users of the apps notice. */
     downtime: string;
-    explanation: string;
+    /** What's good about it, & what to look out for. */
+    benefits: string[];
+    caution: string;
+    /** When another type is the better one. */
+    advice: string;
     /** What's done to Appwrite's containers first, & undone afterwards. */
     interruption: 'none' | 'pause' | 'stop';
 }
@@ -12,26 +17,39 @@ export interface BackupType {
 export const backupTypes: BackupType[] = [
     {
         id: 'hot',
-        name: 'Hot',
+        name: 'Keep it running',
         downtime: 'No downtime',
-        explanation:
-            'Databases are copied as of one moment. Files uploaded meanwhile may be missing.',
+        benefits: [
+            'Databases as of one moment',
+            'Users notice nothing',
+            'The smallest file',
+        ],
+        caution: 'Files uploaded meanwhile may be missing',
+        advice: 'Files and databases must match exactly? Then pause it.',
         interruption: 'none',
     },
     {
         id: 'semi-hot',
-        name: 'Semi-hot',
-        downtime: 'Paused while copying',
-        explanation:
-            'Apps wait or time out until the backup is done. Files and databases match exactly.',
+        name: 'Pause it',
+        downtime: 'Apps wait until it’s done',
+        benefits: [
+            'Files and databases match exactly',
+            'Works without a login to the databases',
+        ],
+        caution: 'Requests hang or time out meanwhile',
+        advice: 'A short break at night is fine? Then this is the exact copy.',
         interruption: 'pause',
     },
     {
         id: 'cold',
-        name: 'Cold',
-        downtime: 'Stopped while copying',
-        explanation:
-            'Appwrite is stopped first and started again afterwards. Databases are closed cleanly. The longest downtime.',
+        name: 'Stop it',
+        downtime: 'Appwrite is off until it’s done',
+        benefits: [
+            'Files and databases match exactly',
+            'Databases are closed cleanly',
+        ],
+        caution: 'The longest downtime, as Appwrite starts again afterwards',
+        advice: 'Best before an upgrade or a move to another server.',
         interruption: 'stop',
     },
 ];

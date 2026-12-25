@@ -1,5 +1,6 @@
 import type { Install } from '../appwrite/install';
-import { Stack } from '../appwrite/stack';
+import { answers, Stack } from '../appwrite/stack';
+import { writeDetails } from '../archive/details';
 import {
     describeBackup,
     newBackupPath,
@@ -17,12 +18,12 @@ import type { Measure } from '../docker/disk';
 import { Temporary } from '../docker/temporary';
 import { AbrError, describe } from '../errors';
 import type { Interrupt } from '../interrupt';
-import type { Progress } from '../progress';
+import { followVolumes, type Progress } from '../progress';
 import type { BackupType } from './types';
 
 export interface BackupOptions {
     install: Install;
-    /** The volumes that exist, a subset of the install's. */
+    /** Of the volumes that exist, a subset of the install's. */
     measure: Measure;
     type: BackupType;
     /** Encrypts the backup, if any. */
@@ -33,8 +34,6 @@ export interface BackupOptions {
 
 export interface BackupResult {
     file: BackupFile;
-    /** The bytes before compression. */
-    contentSize: number;
     /** How long Appwrite was paused or stopped, in milliseconds. */
     downtime: number;
 }
@@ -49,23 +48,28 @@ export async function createBackup({
     progress,
 }: BackupOptions): Promise<BackupResult> {
     const { signal } = interrupt;
-    const volumes = [...measure.sizes.keys()];
-    const contentSize = sum(measure.sizes.values());
+    const { sizes } = measure;
+    const volumes = [...sizes.keys()];
     const databases = await findRunning(install, volumes, type, progress);
     const snapshots = new Map<string, Snapshot>();
 
     progress.plan([
-        ...databases.map(({ engine }) => `Copy ${engine.name}`),
+        ...databases.map(({ engine }) =>
+            engine.dump ? `Dump ${engine.name}` : `Snapshot ${engine.name}`,
+        ),
         ...interruptionSteps[type.interruption].before,
-        'Write the backup',
+        'Write the file',
         ...interruptionSteps[type.interruption].after,
     ]);
+    progress.volumes(sizes);
 
     const file = newBackupPath(passphrase !== null);
     const temporary = new Temporary();
     const stack = new Stack();
+    const startedAt = Date.now();
     let interruptedAt = 0;
     let downtime = 0;
+    let writing = { bytes: 0, duration: 0 };
 
     interrupt.onForce(() => {
         warnLeft(temporary.removeNow(), progress);
@@ -74,32 +78,62 @@ export async function createBackup({
     });
     try {
         for (const { engine, live } of databases) {
+            const { volume } = engine;
+            const size = sizes.get(volume) ?? 0;
             progress.next();
-            snapshots.set(
-                engine.volume,
-                await engine.snapshot(live, temporary, signal),
-            );
+            const snapshot = await engine.snapshot(live, {
+                temporary,
+                signal,
+                onProgress: (share) => progress.moved(volume, share * size),
+            });
+            snapshots.set(volume, snapshot);
+            if (engine.dump) progress.moved(volume, size);
         }
 
         if (type.interruption !== 'none') {
             progress.next();
             interruptedAt = Date.now();
-            await (type.interruption === 'pause'
-                ? stack.pause()
-                : stack.stop());
+            if (type.interruption === 'pause') {
+                progress.appwrite('paused');
+                await stack.pause();
+            } else {
+                progress.appwrite('stopped');
+                await stack.stop();
+            }
             await requireQuiet(install.databases);
         }
 
         progress.next();
+        const writingSince = Date.now();
+        const inFile = new Map(
+            volumes.map((volume) => [
+                volume,
+                snapshots.get(volume)?.size ?? sizes.get(volume) ?? 0,
+            ]),
+        );
         const changed = await writeArchive(
             file,
-            { volumes, snapshots, files: install.files },
+            {
+                volumes,
+                snapshots,
+                files: install.files,
+                leftOut: measure.leftOut,
+            },
             passphrase,
             temporary,
             signal,
-            (bytes) =>
-                progress.amount(Math.min(bytes, contentSize), contentSize),
+            followVolumes(inFile, (volume, bytes) => {
+                // a dump's volume is done already.
+                if (snapshots.get(volume)?.size === undefined) {
+                    progress.moved(volume, bytes);
+                }
+            }),
         );
+        for (const [volume, size] of sizes) progress.moved(volume, size);
+        writing = {
+            bytes: sum(inFile.values()),
+            duration: Date.now() - writingSince,
+        };
         requireUnchanged(changed, install.databases, snapshots);
         warnChanged(changed, progress);
     } catch (error) {
@@ -108,7 +142,7 @@ export async function createBackup({
     } finally {
         if (interruptedAt) {
             if (!signal.aborted) progress.next();
-            await bringBack(stack, progress);
+            await bringBack(stack, type, progress, signal);
             downtime = Date.now() - interruptedAt;
         }
         warnLeft(await temporary.remove(), progress);
@@ -122,7 +156,22 @@ export async function createBackup({
             `Run "${stack.rescue}" in ${appwriteDir()}.`,
         );
     }
-    return { file: describeBackup(file), contentSize, downtime };
+
+    try {
+        writeDetails(file, {
+            appwrite: install.version,
+            type: type.id,
+            volumes: Object.fromEntries(sizes),
+            duration: Date.now() - startedAt,
+            downtime,
+            writing,
+        });
+    } catch (error) {
+        progress.warn(
+            `The backup is fine, only the file with its details could not be saved: ${describe(error).message}`,
+        );
+    }
+    return { file: describeBackup(file), downtime };
 }
 
 const interruptionSteps = {
@@ -213,9 +262,20 @@ function warnChanged(changed: string[], progress: Progress): void {
 }
 
 /** Brings Appwrite back. A failure is only reported, so it can't hide why the backup failed. */
-async function bringBack(stack: Stack, progress: Progress): Promise<void> {
+async function bringBack(
+    stack: Stack,
+    { interruption }: BackupType,
+    progress: Progress,
+    signal: AbortSignal,
+): Promise<void> {
     try {
         await stack.bringBack();
+        // a resumed Appwrite answers right away.
+        if (interruption === 'stop') {
+            progress.appwrite('starting');
+            await answers(signal);
+        }
+        progress.appwrite('running');
     } catch (error) {
         progress.warn(describe(error).message);
         warnDown(stack, progress);

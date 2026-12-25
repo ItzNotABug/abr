@@ -1,24 +1,34 @@
 import { volumeName } from '../appwrite/volumes';
-import type { Temporary } from '../docker/temporary';
+import { dockerList } from '../docker/docker';
 import { AbrError } from '../errors';
+import { DumpProgress, parseSizes } from './dump-progress';
 import {
     DatabaseEngine,
-    raiseOpenFiles,
+    type InstalledDatabase,
     type LiveDatabase,
     type Snapshot,
+    type SnapshotOptions,
 } from './engine';
+import splitDump from './split-dump.pl' with { type: 'text' };
 
-/** Copied by `mariadb-backup` & prepared, so it starts like a cleanly stopped server. */
+/** Files next to the data that its image needs, for its healthcheck & upgrades. */
+const extraFiles =
+    '.my-healthcheck.cnf mysql_upgrade_info mariadb_upgrade_info multi-master.info';
+
+/**
+ * Dumped as SQL in one transaction, so all tables are as of one moment. About half as large as its files in the backup,
+ * as the indexes are made again. Its tables come in parts that restores load side by side.
+ */
 export class MariaDB extends DatabaseEngine {
     readonly id = 'mariadb';
     readonly name = 'MariaDB';
     readonly volume = volumeName('appwrite-mariadb');
     readonly dataDir = '/var/lib/mysql';
+    override readonly dump = 'mariadb.dump';
 
-    protected take(
+    protected async take(
         live: LiveDatabase,
-        temporary: Temporary,
-        signal: AbortSignal,
+        options: SnapshotOptions,
     ): Promise<Snapshot> {
         // like the image's entrypoint: `MARIADB_*` goes over `MYSQL_*`.
         const password =
@@ -26,20 +36,105 @@ export class MariaDB extends DatabaseEngine {
         if (!password) {
             throw new AbrError('its container has no root password.');
         }
+        const env = { MYSQL_PWD: password };
+        const progress = new DumpProgress(
+            await tableSizes(live, env),
+            options.onProgress,
+        );
 
-        return this.copyWithTools(live, temporary, signal, {
-            env: { MYSQL_PWD: password },
-            script: `${raiseOpenFiles}
-# the logs have a line per table, only their end explains a failure.
-run() { "$@" > /tmp/abr.log 2>&1 || { tail -n 20 /tmp/abr.log >&2; exit 1; }; }
-# only waits on explicit LOCK TABLES. Fails after a minute, instead of hanging on them.
-run mariadb-backup --backup --ftwrl-wait-timeout=60 --target-dir=/snapshot --host=127.0.0.1 --port=3306 --user=root
-run mariadb-backup --prepare --target-dir=/snapshot
-# left out by mariadb-backup, but needed by the image's healthcheck & upgrades.
-for file in .my-healthcheck.cnf mysql_upgrade_info mariadb_upgrade_info multi-master.info; do
-  [ ! -f "${this.dataDir}/$file" ] || cp -p "${this.dataDir}/$file" /snapshot/
-done
-chown -R mysql:mysql /snapshot`,
+        return this.copyWithTools(live, options, {
+            env,
+            args: [splitDump],
+            script: `dump() {
+  rm -rf /snapshot/${this.dump}
+  mkdir /snapshot/${this.dump}
+  # exits with an error if anything can't be read.
+  mariadb-dump --host=127.0.0.1 --port=3306 --user=root --default-character-set=utf8mb4 --all-databases --single-transaction --skip-lock-tables --quick --hex-blob --routines --triggers --events --flush-privileges 2>/tmp/error | perl -e "$1"
+}
+# fails if a table is changed or deleted before it's dumped, so all of it again: only one transaction is one moment.
+dump "$1" || dump "$1" || dump "$1" || { cat /tmp/error >&2; exit 1; }
+cd ${this.dataDir}
+for file in ${extraFiles}; do
+  [ ! -f "$file" ] || cp -p "$file" /snapshot/${this.dump}/
+done`,
+            onNote(line) {
+                const [, bytes, table] = /^@(\d+) (.+)$/.exec(line) ?? [];
+                if (table) progress.at(table, Number(bytes));
+                return Boolean(table);
+            },
         });
     }
+
+    /**
+     * Loads it with a temporary server that never waits for the disk. If that fails, the restore is run again.
+     * None of its settings stay, Appwrite's own server starts after it was shut down cleanly.
+     */
+    override async loadDump(
+        { service }: InstalledDatabase,
+        onProgress: (share: number) => void,
+    ): Promise<void> {
+        let loaded = 0;
+        await this.runInstead(
+            service,
+            `export socket=/tmp/abr.sock
+fail() { tail -n 20 "$1" >&2; exit 1; }
+cd ${this.dataDir}
+chown mysql:mysql .
+mariadb-install-db --user=mysql --datadir="$PWD" --skip-test-db > /tmp/install.log 2>&1 || fail /tmp/install.log
+# Appwrite is off, so half of the free memory can speed this up.
+memory=$(awk '/^MemAvailable/ { print int($2 / 2) }' /proc/meminfo)
+mariadbd --user=mysql --datadir="$PWD" --socket=$socket --skip-networking --skip-grant-tables --innodb-buffer-pool-size="\${memory}K" --innodb-log-file-size=512M --innodb-flush-log-at-trx-commit=0 --innodb-doublewrite=0 --innodb-flush-method=nosync > /tmp/server.log 2>&1 &
+server=$!
+until mariadb --socket=$socket -e 'SELECT 1' > /dev/null 2>&1; do
+  kill -0 $server 2>/dev/null || fail /tmp/server.log
+  sleep 0.2
+done
+cd ${this.dump}
+export total=$(cat *.zst | wc -c)
+load() { zstd -dcq "$1" | mariadb --socket=$socket && echo "@$(stat -c %s "$1") $total" >&2; }
+export -f load
+load first.sql.zst
+# the largest first, so that none is left alone at the end. 255 stops the others.
+find . -name 'tables-*.zst' -printf '%s %f\\n' | sort -rn | cut -d' ' -f2 | xargs -r -P "$(nproc)" -I{} bash -o pipefail -c 'load {} || exit 255'
+load last.sql.zst
+kill $server
+wait $server || fail /tmp/server.log
+for file in ${extraFiles}; do
+  [ ! -f "$file" ] || mv "$file" ..
+done
+cd ..
+rm -r ${this.dump}
+sync -f .`,
+            (line) => {
+                const [, bytes, total] = /^@(\d+) (\d+)$/.exec(line) ?? [];
+                loaded += Number(bytes ?? 0);
+                if (total) onProgress(loaded / Number(total));
+                return Boolean(total);
+            },
+        );
+    }
+}
+
+/** The bytes of each table's rows, without its indexes. */
+async function tableSizes(
+    { container }: LiveDatabase,
+    env: Record<string, string>,
+): Promise<Map<string, number>> {
+    return parseSizes(
+        await dockerList(
+            [
+                'exec',
+                '--env',
+                'MYSQL_PWD',
+                container,
+                'mariadb',
+                '--user=root',
+                '--batch',
+                '--skip-column-names',
+                '--execute',
+                "SELECT CONCAT(IFNULL(data_length, 0), ' ', table_name) FROM information_schema.tables WHERE table_schema NOT IN ('mysql', 'sys', 'information_schema', 'performance_schema')",
+            ],
+            { env },
+        ),
+    );
 }

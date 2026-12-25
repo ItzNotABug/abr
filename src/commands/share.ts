@@ -25,7 +25,7 @@ export async function share(
     }
 
     const backup = await pickBackup(file, 'share', ui);
-    ui.begin('Share');
+    ui.begin('share');
     const running = await startShare(
         backup,
         lifetime,

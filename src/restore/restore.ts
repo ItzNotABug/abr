@@ -1,29 +1,40 @@
 import { appwriteDir, readCompose } from '../appwrite/compose';
 import { describeInstall } from '../appwrite/install';
-import { start } from '../appwrite/stack';
+import { answers, start } from '../appwrite/stack';
 import { composeKey } from '../appwrite/volumes';
+import { writeDetails, type BackupDetails } from '../archive/details';
 import { backupsDir, type BackupFile } from '../archive/library';
 import {
     extractBackup,
     readBackup,
     type BackupContents,
 } from '../archive/reader';
-import { findShortage, measure } from '../docker/disk';
+import { sum } from '../backup/backup';
+import type { DatabaseEngine } from '../databases';
+import { findShortage, measure, type Disk } from '../docker/disk';
 import { docker } from '../docker/docker';
 import { Temporary } from '../docker/temporary';
 import { AbrError } from '../errors';
 import { formatSize } from '../format';
 import type { Interrupt } from '../interrupt';
-import type { Progress } from '../progress';
+import { followVolumes, type Progress } from '../progress';
 import { completeFolder, setFolderAside } from './folder';
 import { findRemoval, type Removal } from './removal';
 
 /** A checked backup & what it replaces. Nothing is changed yet. */
 export interface RestorePlan {
     file: BackupFile;
-    passphrase: string | null;
     contents: BackupContents;
     removal: Removal;
+    /** The bytes of the volumes that are here now. */
+    current: Map<string, number>;
+}
+
+export interface RestoreOptions {
+    /** `null` if the backup isn't encrypted. */
+    passphrase: string | null;
+    interrupt: Interrupt;
+    progress: Progress;
 }
 
 export interface RestoreResult {
@@ -31,49 +42,71 @@ export interface RestoreResult {
     oldFolder: string | null;
     /** Files taken from there, as the backup didn't have them. */
     copiedFiles: string[];
+    /** How long Appwrite was off, in milliseconds. */
+    downtime: number;
+    /** `false` if Appwrite was started, but didn't answer for a few minutes. */
+    answers: boolean;
 }
 
-/** Reads the whole backup & finds what it would replace. Fails if it can't be restored, before anything changes. */
-export async function planRestore(
+/** Reads the whole backup, so that a damaged one is found before anything changes. */
+export async function checkBackup(
     file: BackupFile,
-    passphrase: string | null,
-    interrupt: Interrupt,
-    progress: Progress,
-): Promise<RestorePlan> {
+    { passphrase, interrupt, progress }: RestoreOptions,
+): Promise<BackupContents> {
     progress.plan(['Check the backup']);
     progress.next();
     const temporary = new Temporary();
     interrupt.onForce(() => temporary.removeNow());
     try {
-        const contents = await readBackup(file, {
+        return await readBackup(file, {
             passphrase,
             temporary,
             signal: interrupt.signal,
             onProgress: (bytes) => progress.amount(bytes, file.size),
         });
-        const removal = await findRemoval(contents);
-        requireRemovable(removal);
-        await requireSpace(contents, removal);
-        return { file, passphrase, contents, removal };
     } finally {
         await temporary.remove();
     }
 }
 
+/** Finds what a checked backup would replace. Fails if it can't be restored, before anything changes. */
+export async function planRestore(
+    file: BackupFile,
+    contents: BackupContents,
+): Promise<RestorePlan> {
+    const removal = await findRemoval(contents);
+    requireRemovable(removal);
+    const { sizes, docker: disk } = await measure(
+        removal.volumes.map(({ name }) => name),
+        backupsDir(),
+    );
+    requireSpace(contents, file.details, disk, sum(sizes.values()));
+    return { file, contents, removal, current: sizes };
+}
+
 /** Replaces the current install with the backup & starts it. Only after a person agreed to the plan. */
 export async function restoreBackup(
-    { file, passphrase, contents, removal }: RestorePlan,
-    interrupt: Interrupt,
-    progress: Progress,
+    { file, contents, removal }: RestorePlan,
+    { passphrase, interrupt, progress }: RestoreOptions,
 ): Promise<RestoreResult> {
+    const { volumes, dumps } = contents;
+    const { details } = file;
+    const sizes = new Map(
+        [...volumes].map(([volume, size]) => [
+            volume,
+            details?.volumes[volume] ?? size,
+        ]),
+    );
     progress.plan([
         'Remove the current Appwrite',
         'Restore volumes and files',
-        ...contents.dumps.map(({ name }) => `Load ${name}`),
+        ...dumps.map(({ name }) => `Load ${name}`),
         'Start Appwrite',
     ]);
+    progress.volumes(sizes);
 
     const temporary = new Temporary();
+    const startedAt = Date.now();
     let oldFolder: string | null = null;
     let copiedFiles: string[] = [];
     let changing = true;
@@ -90,23 +123,35 @@ export async function restoreBackup(
                 ),
             async () => {
                 progress.next();
+                progress.appwrite('stopped');
                 await removeInstall(removal);
                 if (removal.folder) oldFolder = await setFolderAside();
 
                 progress.next();
-                await createVolumes(contents.volumes);
-                await extractBackup(file, contents.volumes, {
+                await createVolumes(volumes.keys());
+                await extractBackup(file, volumes.keys(), {
                     passphrase,
                     temporary,
                     signal: interrupt.signal,
-                    onProgress: (bytes) => progress.amount(bytes, file.size),
+                    onProgress: followVolumes(volumes, (volume, bytes) => {
+                        const isDump = dumps.some(
+                            (engine) => engine.volume === volume,
+                        );
+                        // these are only there once they're loaded.
+                        if (!isDump) progress.moved(volume, bytes);
+                    }),
                 });
+                for (const [volume, size] of sizes) {
+                    if (!dumps.some((engine) => engine.volume === volume)) {
+                        progress.moved(volume, size);
+                    }
+                }
                 copiedFiles = await completeFolder(
-                    contents.dumps.length
+                    dumps.length
                         ? '"abr restore" again'
                         : `"docker compose up -d" in ${appwriteDir()}`,
                 );
-                await loadDumps(contents, progress);
+                await loadDumps(dumps, sizes, progress);
             },
         );
     } catch (error) {
@@ -118,12 +163,29 @@ export async function restoreBackup(
     changing = false;
 
     progress.next();
+    progress.appwrite('starting');
     await start();
-    return { oldFolder, copiedFiles };
+    const isUp = await answers(interrupt.signal);
+    if (isUp) progress.appwrite('running');
+
+    const downtime = Date.now() - startedAt;
+    if (details) rememberDowntime(file, details, downtime);
+    return { oldFolder, copiedFiles, downtime, answers: isUp };
 }
 
 const incomplete =
     'Appwrite is incomplete now. Run "abr restore" again to replace it.';
+
+/** For the next restore's estimate, which works without it too. */
+function rememberDowntime(
+    file: BackupFile,
+    details: BackupDetails,
+    restoreDowntime: number,
+): void {
+    try {
+        writeDetails(file.path, { ...details, restoreDowntime });
+    } catch {}
+}
 
 async function removeInstall({ containers, volumes }: Removal): Promise<void> {
     if (containers.length) {
@@ -141,7 +203,7 @@ async function removeInstall({ containers, volumes }: Removal): Promise<void> {
 }
 
 /** With Compose's own labels, it warns about volumes that it didn't create. */
-async function createVolumes(volumes: string[]): Promise<void> {
+async function createVolumes(volumes: Iterable<string>): Promise<void> {
     for (const volume of volumes) {
         await docker([
             'volume',
@@ -156,7 +218,8 @@ async function createVolumes(volumes: string[]): Promise<void> {
 }
 
 async function loadDumps(
-    { dumps }: BackupContents,
+    dumps: DatabaseEngine[],
+    sizes: Map<string, number>,
     progress: Progress,
 ): Promise<void> {
     if (dumps.length === 0) return;
@@ -169,7 +232,11 @@ async function loadDumps(
                 `The backup has a copy of ${engine.name}, but its Compose files have no such service.`,
             );
         }
-        await engine.loadDump(database.service);
+        const size = sizes.get(engine.volume) ?? 0;
+        await engine.loadDump(database, (share) =>
+            progress.moved(engine.volume, share * size),
+        );
+        progress.moved(engine.volume, size);
     }
 }
 
@@ -183,18 +250,23 @@ function requireRemovable({ volumes }: Removal): void {
     }
 }
 
+/** How much larger a loaded dump can be, for backups that don't say it. */
+const dumpGrowth = 15;
+
 /** Fails if the backup won't fit. Once the current install is gone, there's no way back. */
-async function requireSpace(
-    { size }: BackupContents,
-    { volumes }: Removal,
-): Promise<void> {
-    const { sizes, docker: disk } = await measure(
-        volumes.map(({ name }) => name),
-        backupsDir(),
+function requireSpace(
+    { volumes, dumps }: BackupContents,
+    details: BackupDetails | null,
+    disk: Disk,
+    freed: number,
+): void {
+    const archive = sum(volumes.values());
+    const loaded = dumps.map(
+        ({ volume }) =>
+            details?.volumes[volume] ?? (volumes.get(volume) ?? 0) * dumpGrowth,
     );
-    const freed = [...sizes.values()].reduce((a, b) => a + b, 0);
     const shortage = findShortage([
-        [{ ...disk, free: disk.free + freed }, size],
+        [{ ...disk, free: disk.free + freed }, archive + sum(loaded)],
     ]);
     if (shortage) {
         throw new AbrError(

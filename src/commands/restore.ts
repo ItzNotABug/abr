@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { requireHelper } from '../archive/helper';
+import type { BackupContents } from '../archive/reader';
 import {
     backupsDir,
     describeBackup,
@@ -11,8 +12,11 @@ import { requireDocker } from '../docker/docker';
 import { acquireLock } from '../docker/lock';
 import { AbrError, WrongPassphrase } from '../errors';
 import { formatDuration, formatTime } from '../format';
-import { planRestore, restoreBackup } from '../restore/restore';
+import { currentInstall } from '../restore/removal';
+import { checkBackup, planRestore, restoreBackup } from '../restore/restore';
+import { shareable } from '../ui/text';
 import { Cancelled, type Report, type Ui } from '../ui/ui';
+import { backup } from './backup';
 import { passphraseVariable, type Context } from './context';
 
 export interface RestoreCommand {
@@ -24,32 +28,47 @@ export interface RestoreCommand {
 /** `abr restore`: checks a backup, shows what it replaces, & only then replaces it. */
 export async function restore(
     options: RestoreCommand,
-    { ui, interrupt }: Context,
+    context: Context,
 ): Promise<Report> {
+    const { ui, interrupt } = context;
     await requireDocker();
     await acquireLock();
     requireDefaultProject();
 
     const file = await pickBackup(options.file, 'restore', ui);
-    ui.begin('Restore', 'Nothing is changed yet.');
+    ui.begin('restore');
     await requireHelper(interrupt.signal);
-    const plan = await planWithPassphrase(file, { ui, interrupt });
-    if (!options.yes && !(await ui.confirmRestore(plan))) throw new Cancelled();
+    const { contents, passphrase } = await checkWithPassphrase(file, context);
 
-    ui.begin('Restore', 'Appwrite is down until this is done.');
-    const startedAt = Date.now();
-    const { oldFolder, copiedFiles } = await restoreBackup(plan, interrupt, ui);
+    let plan = await planRestore(file, contents);
+    while (!options.yes && (await ui.confirmRestore(plan)) === 'backup') {
+        await backUpFirst(context);
+        // it took some of the disk.
+        plan = await planRestore(file, contents);
+    }
+
+    ui.begin('restore');
+    const { oldFolder, copiedFiles, downtime, answers } = await restoreBackup(
+        plan,
+        { passphrase, interrupt, progress: ui },
+    );
     return {
-        title: 'Restore complete',
+        title: answers
+            ? 'Restore complete, Appwrite is running'
+            : 'Restore complete, but Appwrite doesn’t answer yet',
         facts: [
             ['Backup', describeAge(file)],
-            ['Took', formatDuration(Date.now() - startedAt)],
+            ['Appwrite', `was off for ${formatDuration(downtime)}`],
             ...(oldFolder
                 ? ([['Old folder', oldFolder]] satisfies Report['facts'])
                 : []),
         ],
         notes: [
-            'Appwrite is starting. That can take a minute.',
+            ...(answers
+                ? []
+                : [
+                      'Look at "docker compose logs appwrite" in the appwrite folder.',
+                  ]),
             ...(copiedFiles.length
                 ? [
                       `The backup didn’t have ${copiedFiles.join(', ')}, so ABR used the current ones.`,
@@ -58,6 +77,17 @@ export async function restore(
             'On a new domain? Change it in appwrite/.env, then run "docker compose up -d" there.',
         ],
     };
+}
+
+/** Saves what a restore is about to delete. A person who changes their mind, or a failure, leads back to the question. */
+async function backUpFirst(context: Context): Promise<void> {
+    try {
+        await context.ui.showReport(await backup({}, context));
+    } catch (error) {
+        if (error instanceof Cancelled) return;
+        if (!(error instanceof AbrError)) throw error;
+        await context.ui.showError(error);
+    }
 }
 
 /** The backup from `--file`, by its name or path, or the one a person picks. */
@@ -81,23 +111,25 @@ export async function pickBackup(
             'Put them into a folder called backups, next to the appwrite folder.',
         );
     }
-    if (purpose === 'restore') return ui.chooseBackup(backups, purpose);
+    if (purpose === 'restore') {
+        return ui.chooseFile(backups, purpose, await currentInstall());
+    }
 
-    const encrypted = backups.filter((backup) => backup.encrypted);
+    const encrypted = shareable(backups);
     if (encrypted.length === 0) {
         throw new AbrError(
             'Only encrypted backups can be shared, as Cloudflare can read what goes through its tunnel.',
             'Make one with "abr backup --encrypt".',
         );
     }
-    return ui.chooseBackup(encrypted, purpose);
+    return ui.chooseFile(encrypted, purpose, null);
 }
 
 /** Checks the backup, & asks again for a passphrase that doesn't open it. */
-async function planWithPassphrase(
+async function checkWithPassphrase(
     file: BackupFile,
     { ui, interrupt }: Context,
-) {
+): Promise<{ contents: BackupContents; passphrase: string | null }> {
     const known = file.encrypted ? passphraseVariable() : null;
     let problem: string | undefined;
     for (;;) {
@@ -105,7 +137,12 @@ async function planWithPassphrase(
             ? (known ?? (await ui.askPassphrase('open', problem)))
             : null;
         try {
-            return await planRestore(file, passphrase, interrupt, ui);
+            const contents = await checkBackup(file, {
+                passphrase,
+                interrupt,
+                progress: ui,
+            });
+            return { contents, passphrase };
         } catch (error) {
             if (!(error instanceof WrongPassphrase)) throw error;
             if (known) {

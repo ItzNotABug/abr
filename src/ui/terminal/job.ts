@@ -1,0 +1,149 @@
+import { sum } from '../../backup/backup';
+import { formatSize } from '../../format';
+import type { AppwriteState, Progress } from '../../progress';
+import { volumeLabel } from '../text';
+import type { CommandName } from '../ui';
+
+export interface Step {
+    name: string;
+    startedAt: number | null;
+    /** In milliseconds, `null` until it's done. */
+    took: number | null;
+}
+
+export interface LogEntry {
+    at: Date;
+    text: string;
+    isWarning: boolean;
+}
+
+/** The speed is an average over this time, single seconds jump around. */
+const speedSpan = 5;
+
+/** What a command did so far, collected for the screens. */
+export class Job implements Progress {
+    readonly startedAt = Date.now();
+    steps: Step[] = [];
+    readonly log: LogEntry[] = [];
+    sizes = new Map<string, number>();
+    readonly done = new Map<string, number>();
+    /** Bytes moved in each second. */
+    readonly speeds: number[] = [];
+    state: AppwriteState = 'running';
+    stateSince = Date.now();
+    /** When it was last paused or stopped. */
+    offSince = Date.now();
+    /** How long Appwrite was off, in milliseconds. */
+    downtime = 0;
+
+    #part: { done: number; total: number } | null = null;
+    #movingSince: number | null = null;
+    #sampled = { at: Date.now(), bytes: 0 };
+
+    constructor(readonly command: CommandName) {}
+
+    get current(): Step | undefined {
+        return this.steps.find(
+            ({ startedAt, took }) => startedAt !== null && took === null,
+        );
+    }
+
+    /** How much of the whole job is done, `null` while nothing tells. */
+    get share(): number | null {
+        const { done, total } = this.amounts ?? { done: 0, total: 0 };
+        return total ? Math.min(1, done / total) : null;
+    }
+
+    /** The bytes behind {@link share}. */
+    get amounts(): { done: number; total: number } | null {
+        if (this.sizes.size === 0) return this.#part;
+        return {
+            done: sum(this.done.values()),
+            total: sum(this.sizes.values()),
+        };
+    }
+
+    /** Since bytes move, measuring & removing before it say nothing about the time left. */
+    get elapsed(): number {
+        return this.#movingSince === null ? 0 : Date.now() - this.#movingSince;
+    }
+
+    /** Bytes per second. */
+    get speed(): number {
+        const last = this.speeds.slice(-speedSpan);
+        return last.length ? sum(last) / last.length : 0;
+    }
+
+    plan(names: string[]): void {
+        // steps that are done stay, e.g. measuring before a backup.
+        this.#finishStep();
+        this.steps = [
+            ...this.steps.filter(({ took }) => took !== null),
+            ...names.map((name) => ({ name, startedAt: null, took: null })),
+        ];
+    }
+
+    next(): void {
+        this.#finishStep();
+        this.#part = null;
+        const step = this.steps.find(({ startedAt }) => startedAt === null);
+        if (!step) return;
+        step.startedAt = Date.now();
+        this.#write(step.name);
+    }
+
+    amount(done: number, total: number): void {
+        this.#movingSince ??= Date.now();
+        this.#part = { done, total };
+    }
+
+    volumes(sizes: Map<string, number>): void {
+        this.sizes = sizes;
+        this.#movingSince = null;
+        this.#sampled = { at: Date.now(), bytes: 0 };
+        this.speeds.length = 0;
+    }
+
+    moved(volume: string, bytes: number): void {
+        this.#movingSince ??= Date.now();
+        const size = this.sizes.get(volume) ?? 0;
+        const wasDone = (this.done.get(volume) ?? 0) >= size;
+        this.done.set(volume, bytes);
+        if (!wasDone && bytes >= size) {
+            const verb = this.command === 'restore' ? 'Restored' : 'Saved';
+            this.#write(`${verb} ${volumeLabel(volume)}, ${formatSize(size)}`);
+        }
+    }
+
+    appwrite(state: AppwriteState): void {
+        if (state === this.state) return;
+        const now = Date.now();
+        if (this.state === 'running') this.offSince = now;
+        if (state === 'running') this.downtime += now - this.offSince;
+        this.state = state;
+        this.stateSince = now;
+    }
+
+    warn(message: string): void {
+        this.#write(message, true);
+    }
+
+    /** Samples the speed. Called with every redraw, notes one value per second. */
+    tick(): void {
+        const seconds = Math.floor((Date.now() - this.#sampled.at) / 1000);
+        if (seconds < 1 || this.#movingSince === null) return;
+        const bytes = this.amounts?.done ?? 0;
+        const perSecond = Math.max(0, bytes - this.#sampled.bytes) / seconds;
+        for (let i = 0; i < seconds; i++) this.speeds.push(perSecond);
+        this.#sampled = { at: this.#sampled.at + seconds * 1000, bytes };
+    }
+
+    #finishStep(): void {
+        const { current } = this;
+        if (current?.startedAt) current.took = Date.now() - current.startedAt;
+    }
+
+    #write(text: string, isWarning = false): void {
+        this.log.push({ at: new Date(), text, isWarning });
+    }
+}

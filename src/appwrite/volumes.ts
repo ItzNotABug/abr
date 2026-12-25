@@ -22,8 +22,12 @@ export function composeKey(name: string): string {
     return name === buildsVolume ? name : name.replace(/^appwrite_/, '');
 }
 
-/** Compose keys of volumes that aren't backed up, with what's in them. Restores leave them alone. */
+/** The volume with previews of files. Each is made again when an app asks for it. */
+export const cacheVolume = volumeName('appwrite-cache');
+
+/** Compose keys of volumes that aren't backed up, with what's in them. */
 export const skippedVolumes: Record<string, string> = {
+    'appwrite-cache': 'previews of files, made again when needed',
     'appwrite-models': 'AI models, downloaded again when needed',
     'appwrite-videos-tmp': 'scratch space for running video jobs',
     'openruntimes-node-modules-cache': 'a package cache',

@@ -1,3 +1,7 @@
+import { composeKey } from '../appwrite/volumes';
+import type { BackupFile } from '../archive/library';
+import { sum } from '../backup/backup';
+import { engines } from '../databases';
 import { formatSize } from '../format';
 import type { RestorePlan } from '../restore/restore';
 
@@ -7,71 +11,121 @@ export function plural(count: number, noun: string): string {
     return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
+const minute = 60_000;
+const hour = 60 * minute;
+const day = 24 * hour;
+
 /** How long ago, in words, e.g. `3 hours ago`. */
 export function ago(date: Date): string {
-    const minutes = Math.floor((Date.now() - date.getTime()) / 60_000);
-    if (minutes < 1) return 'just now';
-    if (minutes < 60) return `${plural(minutes, 'minute')} ago`;
-    const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `${plural(hours, 'hour')} ago`;
-    return `${plural(Math.floor(hours / 24), 'day')} ago`;
+    const passed = Date.now() - date.getTime();
+    if (passed < minute) return 'just now';
+    if (passed < hour)
+        return `${plural(Math.floor(passed / minute), 'minute')} ago`;
+    if (passed < day) return `${plural(Math.floor(passed / hour), 'hour')} ago`;
+    return `${plural(Math.floor(passed / day), 'day')} ago`;
 }
 
-/** e.g. `4.1 GB of 12 GB`, or only what's done while the total isn't known. */
-export function amountText(done: number, total?: number): string {
-    return total === undefined
-        ? formatSize(done)
-        : `${formatSize(done)} of ${formatSize(total)}`;
+/** How much time lies between a backup & now, e.g. `1 day 9 hours`. */
+export function timeSince(date: Date): string {
+    const passed = Math.max(minute, Date.now() - date.getTime());
+    const parts =
+        passed < hour
+            ? [plural(Math.floor(passed / minute), 'minute')]
+            : passed < day
+              ? [plural(Math.floor(passed / hour), 'hour')]
+              : [
+                    plural(Math.floor(passed / day), 'day'),
+                    ...(passed < 7 * day && passed % day >= hour
+                        ? [plural(Math.floor((passed % day) / hour), 'hour')]
+                        : []),
+                ];
+    return parts.join(' ');
+}
+
+/** A volume's name for people, e.g. `Uploads` for `appwrite_appwrite-uploads`. */
+export function volumeLabel(volume: string): string {
+    const engine = engines.find((known) => known.volume === volume);
+    if (engine) return engine.name;
+    const key = composeKey(volume)
+        .replace(/^appwrite-/, '')
+        .replaceAll('-', ' ');
+    return key.charAt(0).toUpperCase() + key.slice(1);
 }
 
 /** Estimates the time left from the time so far, empty until that means something. */
 export function timeLeft(elapsed: number, share: number): string {
     if (elapsed < 5000 || share < 0.03 || share >= 1) return '';
-    const minutes = Math.round((elapsed / share - elapsed) / 60_000);
-    return minutes < 1
-        ? 'less than a minute left'
-        : `about ${plural(minutes, 'minute')} left`;
+    const seconds = (elapsed / share - elapsed) / 1000;
+    if (seconds < 10) return 'A few seconds left';
+    if (seconds < 55)
+        return `About ${Math.ceil(seconds / 10) * 10} seconds left`;
+    return `About ${plural(Math.round(seconds / 60), 'minute')} left`;
 }
 
-/** What a restore does to the current install, as labelled lines. */
-export function removalFacts({
-    contents,
+/** What's deleted by a restore & not in the backup, so that nothing can bring it back. */
+export function lostForGood({ removal, current }: RestorePlan): string[] {
+    return removal.volumes
+        .filter(({ inBackup }) => !inBackup)
+        .map(
+            ({ name }) =>
+                `${volumeLabel(name)}, ${formatSize(current.get(name) ?? 0)}`,
+        );
+}
+
+/** The changes that a restore loses, `null` if there's nothing here or the backup's age isn't known. */
+export function lostChanges({ file, removal }: RestorePlan): string | null {
+    return file.createdAt && removal.volumes.length
+        ? timeSince(file.createdAt)
+        : null;
+}
+
+/** What a restore leaves here, as labelled lines. */
+export function keptFacts({
     removal,
 }: RestorePlan): [label: string, value: string][] {
-    const { containers, volumes, folder, filesNotInBackup, keepsBuilds } =
-        removal;
+    const kept = [
+        ...(removal.folder
+            ? ['The appwrite folder, renamed to appwrite-old-…']
+            : []),
+        ...(removal.filesNotInBackup.length
+            ? [
+                  `Files the backup lacks are used from there: ${removal.filesNotInBackup.join(', ')}`,
+              ]
+            : []),
+        ...(removal.keepsBuilds
+            ? ['Compiled functions and sites, this old backup has none']
+            : []),
+    ];
+    return kept.map((value, i) => [i ? '' : 'Kept', value]);
+}
+
+/** What a restore does to this server, as labelled lines. */
+export function removalFacts(
+    plan: RestorePlan,
+): [label: string, value: string][] {
+    const { contents, removal, current } = plan;
     const facts: [string, string][] = [];
-    if (containers.length || volumes.length) {
+    if (removal.volumes.length) {
         facts.push([
             'Deleted',
-            `${plural(containers.length, 'container')} and ${plural(volumes.length, 'volume')} with all their data`,
+            `This Appwrite with all its data, ${formatSize(sum(current.values()))}`,
         ]);
     }
-    if (folder) {
-        facts.push([
-            'Kept',
-            `The current appwrite folder, renamed to appwrite-old-…${filesNotInBackup.length ? `. Files that the backup lacks are used from there: ${filesNotInBackup.join(', ')}` : ''}`,
-        ]);
+    const changes = lostChanges(plan);
+    if (changes)
+        facts.push(['Lost', `Everything since the backup, ${changes}`]);
+    for (const lost of lostForGood(plan)) {
+        facts.push(['', `${lost}, for good. The backup doesn’t have it`]);
     }
-    if (keepsBuilds) {
-        facts.push([
-            'Also kept',
-            'Compiled functions and sites. The backup is from an ABR that didn’t save them.',
-        ]);
-    }
+    facts.push(...keptFacts(plan));
     facts.push([
         'Restored',
-        `${plural(contents.volumes.length, 'volume')} and ${plural(contents.files.length, 'file')}, ${formatSize(contents.size)}`,
+        `${plural(contents.volumes.size, 'volume')} and ${plural(contents.files.length, 'file')}`,
     ]);
     return facts;
 }
 
-/** Names the volumes that are deleted & that the backup can't bring back, empty if it has all of them. */
-export function lostForGood({ removal }: RestorePlan): string {
-    const names = removal.volumes
-        .filter(({ inBackup }) => !inBackup)
-        .map(({ name }) => name);
-    return names.length
-        ? `The backup doesn’t have ${names.join(', ')}. That data is lost for good.`
-        : '';
+/** Whether encryption lets a backup leave this server. */
+export function shareable(backups: BackupFile[]): BackupFile[] {
+    return backups.filter(({ encrypted }) => encrypted);
 }

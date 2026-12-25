@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { parseEnv } from 'node:util';
-import { docker } from '../docker/docker';
+import { docker, type DockerOptions } from '../docker/docker';
 
 /** The parts of `docker compose config --format json` that ABR reads. */
 export interface ComposeConfig {
@@ -36,9 +36,16 @@ export async function readCompose(): Promise<ComposeConfig> {
 }
 
 /** Runs `docker compose` on the install. */
-export function compose(args: string[]): Promise<string> {
+export function compose(
+    args: string[],
+    options?: DockerOptions,
+): Promise<string> {
     // not cancelled by Ctrl+C: a half stopped Appwrite is harder to bring back than a stopped one.
-    return docker(['compose', ...args], { cwd: appwriteDir(), untimed: true });
+    return docker(['compose', ...args], {
+        ...options,
+        cwd: appwriteDir(),
+        untimed: true,
+    });
 }
 
 /**

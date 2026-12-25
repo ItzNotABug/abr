@@ -2,15 +2,17 @@ import { helperImage } from '../archive/helper';
 import { AbrError } from '../errors';
 import { Temporary } from './temporary';
 
-/** A disk & its free bytes. Its total size identifies it: Docker's layers & volumes report other ids for the same disk. */
+/** A disk & its free bytes. Its size identifies it: Docker's layers & volumes report other ids for the same disk. */
 export interface Disk {
-    id: number;
+    size: number;
     free: number;
 }
 
 export interface Measure {
     /** The bytes in each volume. */
     sizes: Map<string, number>;
+    /** Patterns of what wasn't counted, as `<volume>/<path>`. */
+    leftOut: string[];
     /** Where Docker keeps volumes. */
     docker: Disk;
     /** Where the measured folder is. */
@@ -22,10 +24,12 @@ export interface Measure {
  *
  * @param volumes existing ones, `docker run` would create the others.
  * @param folder a folder on the server, measured as {@link Measure.folder}.
+ * @param leftOut see {@link Measure.leftOut}.
  */
 export async function measure(
     volumes: string[],
     folder: string,
+    leftOut: string[] = [],
     signal?: AbortSignal,
 ): Promise<Measure> {
     const output = await new Temporary().run(
@@ -44,8 +48,9 @@ export async function measure(
                 '-c',
                 // du fails on files that vanish meanwhile, its sizes are still right.
                 `stat -f -c '%b %a %S' /docker /folder
-[ $# = 0 ] || du -sb -- "$@" 2>/dev/null || true`,
+[ $# = 0 ] || du -sb "$@" 2>/dev/null || true`,
                 'sh',
+                ...leftOut.map((pattern) => `--exclude=${pattern}`),
                 ...volumes,
             ],
         },
@@ -68,6 +73,7 @@ export async function measure(
     }
     return {
         sizes,
+        leftOut,
         docker: parseDisk(dockerDisk),
         folder: parseDisk(folderDisk),
     };
@@ -75,7 +81,7 @@ export async function measure(
 
 function parseDisk(line: string): Disk {
     const [total = 0, free = 0, block = 0] = line.split(' ').map(Number);
-    return { id: total * block, free: free * block };
+    return { size: total * block, free: free * block };
 }
 
 /** What doesn't fit where. */
@@ -91,9 +97,9 @@ export interface Shortage {
  */
 export function findShortage(needs: [Disk, number][]): Shortage | null {
     const disks = new Map<number, Shortage>();
-    for (const [{ id, free }, bytes] of needs) {
-        const disk = disks.get(id) ?? { need: 0, free };
-        disks.set(id, {
+    for (const [{ size, free }, bytes] of needs) {
+        const disk = disks.get(size) ?? { need: 0, free };
+        disks.set(size, {
             need: disk.need + bytes * 1.1,
             free: Math.min(disk.free, free),
         });

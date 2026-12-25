@@ -3,6 +3,7 @@ import { appwriteDir, readCompose } from '../appwrite/compose';
 import { describeInstall, type Install } from '../appwrite/install';
 import {
     buildsVolume,
+    cacheVolume,
     isAppwriteVolume,
     knownVolumes,
     skippedVolumes,
@@ -42,20 +43,25 @@ export async function findRemoval(contents: BackupContents): Promise<Removal> {
 
     // backups of ABR before 0.2 have no builds: replacing them with nothing would lose the only copy.
     const keepsBuilds =
-        !contents.volumes.includes(buildsVolume) &&
+        !contents.volumes.has(buildsVolume) &&
         allVolumes.includes(buildsVolume);
     const kept = [
         ...Object.keys(skippedVolumes).map(volumeName),
         ...(install?.skipped ?? []),
         ...(keepsBuilds ? [buildsVolume] : []),
-    ].filter((name) => !contents.volumes.includes(name));
+    ].filter(
+        (name) =>
+            !contents.volumes.has(name) &&
+            // its previews are of the files that go away.
+            name !== cacheVolume,
+    );
 
     // not every volume that looks like Appwrite's, one may be a copy someone made by hand.
     const wanted = [
         ...projectVolumes.filter((name) => isAppwriteVolume(name)),
         ...knownVolumes,
         ...(install?.volumes ?? []),
-        ...contents.volumes,
+        ...contents.volumes.keys(),
     ];
     const names = allVolumes.filter(
         (name) => wanted.includes(name) && !kept.includes(name),
@@ -66,7 +72,7 @@ export async function findRemoval(contents: BackupContents): Promise<Removal> {
         volumes: await Promise.all(
             names.map(async (name) => ({
                 name,
-                inBackup: contents.volumes.includes(name),
+                inBackup: contents.volumes.has(name),
                 usedBy: (
                     await dockerList([
                         'ps',
@@ -88,7 +94,7 @@ export async function findRemoval(contents: BackupContents): Promise<Removal> {
 }
 
 /** The install that's here now, `null` if there's none or it's too broken to read, e.g. after a failed restore. */
-async function currentInstall(): Promise<Install | null> {
+export async function currentInstall(): Promise<Install | null> {
     if (!fs.existsSync(appwriteDir())) return null;
     try {
         return describeInstall(await readCompose(), appwriteDir());

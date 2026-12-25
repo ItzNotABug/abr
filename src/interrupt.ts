@@ -33,6 +33,11 @@ export class Interrupt {
         process.stderr.on('error', () => {});
     }
 
+    /** Whether stopping now would leave Appwrite incomplete, see {@link guard}. */
+    get isGuarded(): boolean {
+        return this.#guard !== null;
+    }
+
     trigger(name: StopSignal): void {
         if (this.#guard) {
             // a dropped SSH connection sends it more than once, the work goes on.
@@ -42,6 +47,11 @@ export class Interrupt {
                 return this.#guard.warn();
             }
         }
+        this.stop(name);
+    }
+
+    /** Stops even guarded work. For screens, which ask before. */
+    stop(name: StopSignal): void {
         if (this.#received) {
             // newest first: a screen closes before cleanups print.
             for (const step of this.#forceSteps.reverse()) step();

@@ -1,7 +1,12 @@
+import * as path from 'node:path';
 import { volumeName } from '../appwrite/volumes';
-import { docker } from '../docker/docker';
-import type { Temporary } from '../docker/temporary';
-import { DatabaseEngine, type LiveDatabase, type Snapshot } from './engine';
+import { docker, dockerList } from '../docker/docker';
+import {
+    DatabaseEngine,
+    type LiveDatabase,
+    type Snapshot,
+    type SnapshotOptions,
+} from './engine';
 
 /**
  * Frozen in place: ClickHouse hard-links the current data of each table into its `shadow` folder.
@@ -16,14 +21,28 @@ export class ClickHouse extends DatabaseEngine {
     readonly dataDir = '/var/lib/clickhouse';
     // usage, logs & analytics.
     override readonly holdsProjects = false;
-    override readonly copiesData = false;
+
+    /** The data of its logs about itself, often a fifth of the volume. Their empty tables stay. */
+    override async disposable({ container }: LiveDatabase): Promise<string[]> {
+        const folders = await dockerList([
+            'exec',
+            container,
+            'clickhouse-client',
+            '--query',
+            `SELECT arrayJoin(data_paths) FROM system.tables WHERE ${isLog}`,
+        ]);
+        // each part of a table is a folder like `202612_1_5_1`.
+        return folders.map(
+            (folder) => `${path.posix.relative(this.dataDir, folder)}/*_*_*_*`,
+        );
+    }
 
     protected async take(
         live: LiveDatabase,
-        temporary: Temporary,
-        signal: AbortSignal,
+        { temporary, signal }: SnapshotOptions,
     ): Promise<Snapshot> {
-        const name = `abr-${temporary.id}`;
+        // only letters, digits & underscores: ClickHouse escapes anything else in the folder's name.
+        const name = `abr_${temporary.id}`;
         const folder = `shadow/${name}`;
         const inContainer = (script: string) => [
             'exec',
@@ -33,17 +52,19 @@ export class ClickHouse extends DatabaseEngine {
             `set -e\ncd ${this.dataDir}\n${script}`,
         ];
 
-        temporary.undoWith(inContainer(`rm -rf ${folder}`));
+        temporary.undoWith(
+            inContainer(`rm -rf ${folder} /tmp/${name}.sql /tmp/${name}.log`),
+        );
         await docker(
             inContainer(`# left by killed runs, they keep deleted data on the disk.
-rm -rf shadow/abr-*
-# the user & password come from the container's own variables.
-query() { clickhouse-client --user "\${CLICKHOUSE_USER:-default}" --password "$CLICKHOUSE_PASSWORD" "$@"; }
-query --format TSVRaw --query "
+rm -rf shadow/abr*
+# the client takes the user & password from the container's variables.
+clickhouse-client --format TSVRaw --query "
   SELECT 'ALTER TABLE \\\`' || database || '\\\`.\\\`' || name || '\\\` FREEZE WITH NAME ''${name}'';'
-  FROM system.tables WHERE engine LIKE '%MergeTree'" > /tmp/${name}.sql
-query --multiquery --queries-file /tmp/${name}.sql > /dev/null
-rm /tmp/${name}.sql
+  FROM system.tables WHERE engine LIKE '%MergeTree' AND NOT (${isLog})" > /tmp/${name}.sql
+# prints a line per frozen part.
+clickhouse-client --multiquery --queries-file /tmp/${name}.sql > /tmp/${name}.log
+[ ! -s /tmp/${name}.log ] || [ -d ${folder}/store ] || { echo "its frozen data isn't in ${folder}." >&2; exit 1; }
 mkdir -p ${folder}
 # definitions, users & settings.
 for entry in *; do
@@ -61,3 +82,6 @@ done`),
         return { volume: this.volume, folder };
     }
 }
+
+/** SQL for the tables with ClickHouse's logs about itself. */
+const isLog = "database = 'system' AND engine LIKE '%MergeTree'";

@@ -18,36 +18,31 @@ const measure = (
     folder = docker,
     sameDisk = true,
 ): Measure => ({
+    leftOut: [],
     sizes: new Map([
         ['appwrite_appwrite-mariadb', 40],
         ['appwrite_appwrite-clickhouse', 50],
         ['appwrite_appwrite-uploads', 10],
     ]),
-    docker: { id: 1, free: docker },
-    folder: { id: sameDisk ? 1 : 2, free: folder },
+    docker: { size: 200, free: docker },
+    folder: { size: sameDisk ? 200 : 300, free: folder },
 });
 
 test('there’s room', () => {
     expect(checkSpace(measure(1000), databases, type('hot'))).toBeNull();
 });
 
-test('only the hot backup copies databases, & ClickHouse needs no copy', () => {
-    expect(checkSpace(measure(42), databases, type('hot'))).toMatchObject({
-        need: expect.any(Number),
-        certain: true,
-    });
-    // 40 for the copy fit, the backup next to it may not.
-    expect(checkSpace(measure(100), databases, type('hot'))?.certain).toBe(
-        false,
-    );
-    expect(checkSpace(measure(115), databases, type('cold'))).toBeNull();
+test('only the hot backup dumps databases, the others copy their files', () => {
+    // 10 for the dump & the same in the backup, 50 of ClickHouse, 10 of files.
+    expect(checkSpace(measure(89), databases, type('hot'))).toBeNull();
+    expect(checkSpace(measure(87), databases, type('hot'))?.free).toBe(87);
+    expect(checkSpace(measure(111), databases, type('cold'))).toBeNull();
+    expect(checkSpace(measure(109), databases, type('cold'))?.free).toBe(109);
 });
 
 test('disks are counted apart', () => {
-    expect(
-        checkSpace(measure(50, 120, false), databases, type('hot')),
-    ).toBeNull();
-    expect(
-        checkSpace(measure(50, 20, false), databases, type('hot')),
-    ).toMatchObject({ free: 20, certain: false });
+    const roomy = measure(12, 80, false);
+    expect(checkSpace(roomy, databases, type('hot'))).toBeNull();
+    const small = measure(10, 80, false);
+    expect(checkSpace(small, databases, type('hot'))?.free).toBe(10);
 });

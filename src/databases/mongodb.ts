@@ -51,7 +51,8 @@ export class MongoDB extends DatabaseEngine {
             // asked for on stdin, mongodump has no variable for it.
             script: `printf '%s\\n' "$ABR_PASSWORD" | mongodump --quiet --host=127.0.0.1 --username="$ABR_USER" --authenticationDatabase=admin --oplog --gzip --out=/snapshot/${this.dump}`,
             onNote: (line) =>
-                line.endsWith('reading password from standard input'),
+                line.endsWith('reading password from standard input') ||
+                line.trim() === 'Enter password for mongo user:',
             tables: `mongosh --quiet --nodb --eval '${listCollections}'`,
             // the changes during the dump are written last.
             copied: `[ -f /snapshot/${this.dump}/oplog.bson ] || { echo 'the dump has no end.' >&2; exit 1; }

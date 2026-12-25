@@ -54,8 +54,11 @@ export class ClickHouse extends DatabaseEngine {
         ];
 
         temporary.undoWith(
-            // Ctrl+C ends `docker exec`, but not the script. It would put files back.
-            inContainer(`[ ! -f /tmp/${name}.pid ] || kill "$(cat /tmp/${name}.pid)" 2>/dev/null || true
+            // Ctrl+C ends `docker exec`, but not the script, its client or the table that's being frozen. They would put files back.
+            inContainer(`if [ -f /tmp/${name}.pid ]; then
+  kill -TERM "-$(cat /tmp/${name}.pid)" 2>/dev/null || true
+  clickhouse-client --query "KILL QUERY WHERE query LIKE '%FREEZE%${name}%' SYNC" > /dev/null || true
+fi
 rm -rf ${folder} /tmp/${name}.*`),
         );
         await docker(
@@ -86,7 +89,7 @@ done
 find store -mindepth 3 -maxdepth 3 ! -type d | while read -r file; do
   cp -a --parents "$file" ${folder}/ 2>/dev/null || [ ! -e "$file" ]
 done`,
-                })}`,
+                })}\nrm /tmp/${name}.pid`,
             ),
             { signal, untimed: true },
         );

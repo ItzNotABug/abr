@@ -1,5 +1,6 @@
 import type { Install } from '../appwrite/install';
-import { answers, Stack } from '../appwrite/stack';
+import { answers, pausedServices, Stack } from '../appwrite/stack';
+import { redisVolume } from '../appwrite/volumes';
 import { writeDetails } from '../archive/details';
 import {
     describeBackup,
@@ -12,7 +13,7 @@ import {
     removePartialNow,
     writeArchive,
 } from '../archive/writer';
-import { appwriteDir } from '../appwrite/compose';
+import { appwriteDir, compose } from '../appwrite/compose';
 import type { InstalledDatabase, LiveDatabase, Snapshot } from '../databases';
 import type { Measure } from '../docker/disk';
 import { Temporary } from '../docker/temporary';
@@ -36,6 +37,8 @@ export interface BackupResult {
     file: BackupFile;
     /** How long Appwrite was paused or stopped, in milliseconds. */
     downtime: number;
+    /** `false` if Appwrite was started again, but didn't answer for a few minutes. */
+    answers: boolean;
 }
 
 /** Makes a backup. Appwrite runs again & nothing temporary is left when this returns, throws or is interrupted. */
@@ -50,6 +53,8 @@ export async function createBackup({
     const { signal } = interrupt;
     const { sizes } = measure;
     const volumes = [...sizes.keys()];
+    await requireNotPaused();
+    requireData(install.databases, sizes);
     const databases = await findRunning(install, volumes, type, progress);
     const snapshots = new Map<string, Snapshot>();
 
@@ -69,6 +74,7 @@ export async function createBackup({
     const startedAt = Date.now();
     let interruptedAt = 0;
     let downtime = 0;
+    let isUp = true;
     let writing = { bytes: 0, duration: 0 };
 
     interrupt.onForce(() => {
@@ -90,6 +96,8 @@ export async function createBackup({
             if (engine.dump) progress.moved(volume, size);
         }
 
+        // the last moment before the volumes are read, or can't change anymore.
+        if (type.interruption !== 'stop') await saveRedis(volumes, progress);
         if (type.interruption !== 'none') {
             progress.next();
             interruptedAt = Date.now();
@@ -142,7 +150,7 @@ export async function createBackup({
     } finally {
         if (interruptedAt) {
             if (!signal.aborted) progress.next();
-            await bringBack(stack, type, progress, signal);
+            isUp = await bringBack(stack, type, progress, signal);
             downtime = Date.now() - interruptedAt;
         }
         warnLeft(await temporary.remove(), progress);
@@ -171,7 +179,7 @@ export async function createBackup({
             `The backup is fine, only the file with its details could not be saved: ${describe(error).message}`,
         );
     }
-    return { file: describeBackup(file), downtime };
+    return { file: describeBackup(file), downtime, answers: isUp };
 }
 
 const interruptionSteps = {
@@ -179,6 +187,44 @@ const interruptionSteps = {
     pause: { before: ['Pause Appwrite'], after: ['Resume Appwrite'] },
     stop: { before: ['Stop Appwrite'], after: ['Start Appwrite'] },
 };
+
+/** A backup that was killed leaves Appwrite paused. The next one would find nothing to pause, & nothing to resume. */
+async function requireNotPaused(): Promise<void> {
+    if (!(await pausedServices()).length) return;
+    throw new AbrError(
+        'Appwrite is paused, probably by a backup that was killed.',
+        `Run "docker compose unpause" in ${appwriteDir()}, then try again.`,
+    );
+}
+
+/** Even a new database has more. With less, its data is somewhere else & the backup would be worthless. */
+const leastData = 1024 * 1024;
+
+function requireData(
+    databases: InstalledDatabase[],
+    sizes: Map<string, number>,
+): void {
+    for (const { engine, isMain } of databases) {
+        const size = sizes.get(engine.volume);
+        if (!isMain || size === undefined || size >= leastData) continue;
+        throw new AbrError(
+            `The volume ${engine.volume} is almost empty, so ${engine.name} keeps its data somewhere else.`,
+            'Appwrite 1.9 does this with PostgreSQL. Upgrade Appwrite first.',
+        );
+    }
+}
+
+/** Redis only writes to its volume now & then, by default once an hour. Its queue has jobs that nobody may lose. */
+async function saveRedis(volumes: string[], progress: Progress): Promise<void> {
+    if (!volumes.includes(redisVolume)) return;
+    try {
+        await compose(['exec', '-T', 'redis', 'redis-cli', '-e', 'save']);
+    } catch (error) {
+        progress.warn(
+            `Redis could not save its data first, so jobs in the queue may be missing in the backup: ${describe(error).message}`,
+        );
+    }
+}
 
 /** The running databases a hot backup has to copy first, none for the other types. */
 async function findRunning(
@@ -215,7 +261,7 @@ async function findRunning(
         if (live?.status !== 'running') {
             throw new AbrError(
                 `A hot backup needs ${engine.name} running, its container is ${live?.status ?? 'missing'}.`,
-                'Start Appwrite and try again, or make a semi-hot backup.',
+                'Start Appwrite and try again, or choose "Pause it" (semi-hot).',
             );
         }
         found.push({ ...database, live });
@@ -261,24 +307,30 @@ function warnChanged(changed: string[], progress: Progress): void {
     );
 }
 
-/** Brings Appwrite back. A failure is only reported, so it can't hide why the backup failed. */
+/**
+ * Brings Appwrite back, & tells whether it answers. A failure is only reported, so it can't hide why the backup
+ * failed.
+ */
 async function bringBack(
     stack: Stack,
     { interruption }: BackupType,
     progress: Progress,
     signal: AbortSignal,
-): Promise<void> {
+): Promise<boolean> {
     try {
         await stack.bringBack();
         // a resumed Appwrite answers right away.
         if (interruption === 'stop') {
             progress.appwrite('starting');
-            await answers(signal);
+            // after Ctrl+C nobody waits for it.
+            if (!(await answers(signal)) && !signal.aborted) return false;
         }
         progress.appwrite('running');
+        return true;
     } catch (error) {
         progress.warn(describe(error).message);
         warnDown(stack, progress);
+        return false;
     }
 }
 

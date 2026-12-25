@@ -23,7 +23,7 @@ export class Stack {
     }
 
     async stop(): Promise<void> {
-        this.#services = await list('running', 'restarting', 'paused');
+        this.#services = await list('running', 'restarting');
         if (this.#services.length === 0) return;
         this.#state = 'stopped';
         await compose(['stop']);
@@ -103,6 +103,10 @@ curl -fsS -m 5 -o /dev/null -H "$host" $url || php -r 'exit(file_get_contents($a
         await wait(1000);
     }
     return false;
+}
+
+export function pausedServices(): Promise<string[]> {
+    return list('paused');
 }
 
 async function list(...states: string[]): Promise<string[]> {

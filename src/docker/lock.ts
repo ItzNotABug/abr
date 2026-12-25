@@ -7,9 +7,9 @@ import { AbrError } from '../errors';
  */
 const port = 31991;
 
-let held = false;
+let held: net.Server | null = null;
 
-/** Makes sure only one backup or restore runs on this server, until ABR exits. */
+/** Makes sure only one backup or restore runs on this server, until {@link releaseLock} or ABR's end. */
 export function acquireLock(): Promise<void> {
     if (held) return Promise.resolve();
     return new Promise((resolve, reject) => {
@@ -30,8 +30,14 @@ export function acquireLock(): Promise<void> {
         // `unref`: doesn't keep ABR running.
         server.listen({ port, host: '127.0.0.1', exclusive: true }, () => {
             server.unref();
-            held = true;
+            held = server;
             resolve();
         });
     });
+}
+
+/** The work is done, a person may look at its result for hours. */
+export function releaseLock(): void {
+    held?.close();
+    held = null;
 }

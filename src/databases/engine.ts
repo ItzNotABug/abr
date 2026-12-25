@@ -35,11 +35,11 @@ export interface Snapshot {
     size?: number;
 }
 
-export interface SnapshotOptions {
-    /** Removes the snapshot later. */
+export interface CopyOptions {
+    /** Removes what the copy needed. */
     temporary: Temporary;
     signal: AbortSignal;
-    /** Gets how much of the database is copied, from 0 to 1. */
+    /** Gets how much of the database is copied or loaded, from 0 to 1. */
     onProgress: (share: number) => void;
 }
 
@@ -61,6 +61,8 @@ export abstract class DatabaseEngine {
     readonly holdsProjects: boolean = true;
     /** The folder that snapshots hold instead of data files, loaded again by {@link loadDump}. */
     readonly dump: string | null = null;
+    /** The bytes that loading the dump takes on the disk for a while, besides the data. */
+    readonly loadSpace: number = 0;
     /** The file that ABR before 0.2 wrote instead, which still has to load. */
     readonly oldDump: string | null = null;
 
@@ -106,7 +108,7 @@ export abstract class DatabaseEngine {
     /** Takes a consistent copy while Appwrite keeps running. */
     async snapshot(
         live: LiveDatabase,
-        options: SnapshotOptions,
+        options: CopyOptions,
     ): Promise<Snapshot> {
         try {
             return await this.take(live, options);
@@ -123,25 +125,28 @@ export abstract class DatabaseEngine {
 
     protected abstract take(
         live: LiveDatabase,
-        options: SnapshotOptions,
+        options: CopyOptions,
     ): Promise<Snapshot>;
 
     /** Loads a restored {@link dump} into the empty database & removes it, before Appwrite starts. */
     async loadDump(
         _database: InstalledDatabase,
-        _onProgress: (share: number) => void,
+        _options: CopyOptions,
     ): Promise<void> {}
 
     /** Runs a Bash script in a container like the service's own, with its image, volumes & variables. */
     protected async runInstead(
         service: string,
         script: string,
-        onNote?: (line: string) => boolean,
+        { temporary, signal }: CopyOptions,
+        onNote: (line: string) => boolean,
     ): Promise<void> {
         await compose(
             [
                 'run',
                 '--rm',
+                '--name',
+                temporary.container('load'),
                 '--no-deps',
                 '-T',
                 '--entrypoint',
@@ -150,7 +155,7 @@ export abstract class DatabaseEngine {
                 '-c',
                 `set -eo pipefail\n${script}`,
             ],
-            { onNote },
+            { signal, onNote },
         );
     }
 
@@ -161,10 +166,10 @@ export abstract class DatabaseEngine {
      */
     protected async copyWithTools(
         live: LiveDatabase,
-        { temporary, signal }: SnapshotOptions,
+        { temporary, signal }: CopyOptions,
         tools: CheckedCopy & {
             args?: string[];
-            /** Passed on by name, so that secrets stay out of `ps` & `docker inspect` on the server's side. */
+            /** Passed on by name, so that secrets stay out of `ps`. */
             env?: Record<string, string>;
             input?: string;
             /** Gets stderr line by line, returns `true` for lines that aren't errors. */

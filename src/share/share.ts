@@ -63,7 +63,7 @@ export async function startShare(
 
     progress.plan(['Prepare the file', 'Connect to Cloudflare']);
     progress.next();
-    const cloudflared = await requireCloudflared();
+    const cloudflared = await requireCloudflared(signal);
     const file: SharedFile = {
         path: backup.path,
         name: backup.name,

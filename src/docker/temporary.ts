@@ -27,14 +27,20 @@ export class Temporary {
     readonly #containers = new Set<string>();
     readonly #volumes = new Set<string>();
 
+    /** The name for a container that something else runs. It's removed at the end, if it's still there. */
+    container(role: string): string {
+        const name = `abr-${role}-${this.id}`;
+        this.#containers.add(name);
+        return name;
+    }
+
     /** Runs a command in a container that's gone afterwards & returns its stdout. */
     async run(
         { image, role, mounts = [], flags = [], command }: TemporaryContainer,
         options: DockerOptions = {},
     ): Promise<string> {
-        const name = `abr-${role}-${this.id}`;
+        const name = this.container(role);
         const [entrypoint, ...args] = command;
-        this.#containers.add(name);
         return docker(
             [
                 'run',

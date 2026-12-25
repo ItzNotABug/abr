@@ -7,7 +7,7 @@ import {
     type InstalledDatabase,
     type LiveDatabase,
     type Snapshot,
-    type SnapshotOptions,
+    type CopyOptions,
 } from './engine';
 
 /** Settings a person may have changed. They're files next to the data, not in it. */
@@ -37,7 +37,7 @@ export class PostgreSQL extends DatabaseEngine {
 
     protected async take(
         live: LiveDatabase,
-        options: SnapshotOptions,
+        options: CopyOptions,
     ): Promise<Snapshot> {
         const env = {
             PGHOST: '127.0.0.1',
@@ -46,7 +46,7 @@ export class PostgreSQL extends DatabaseEngine {
             PGDATABASE: 'postgres',
         };
         const progress = new DumpProgress(
-            await tableSizes(live, env),
+            await tableSizes(live, env).catch(() => new Map()),
             options.onProgress,
         );
 
@@ -67,7 +67,8 @@ while read -r id; do
   kill $!
 done < "$dump/databases"`,
             // by their number in the database, names can be anything.
-            tables: `for id in $(psql -At -c "SELECT oid ${ownDatabases}"); do
+            tables: `ids=$(psql -At -c "SELECT oid ${ownDatabases}")
+for id in $ids; do
   PGDATABASE=$(psql -At -c "SELECT datname FROM pg_database WHERE oid = $id") psql -At -c "SELECT '$id ' || c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind = 'r' AND relpersistence <> 't' AND nspname NOT IN ('pg_catalog', 'information_schema') AND NOT EXISTS (SELECT FROM pg_depend WHERE classid = 'pg_class'::regclass AND objid = c.oid AND deptype = 'e')"
 done`,
             copied: `grep -q '^-- PostgreSQL database cluster dump complete' "$dump/globals.sql" || { echo 'the dump of the users has no end.' >&2; exit 1; }
@@ -98,7 +99,7 @@ done`,
      */
     override async loadDump(
         { service, mountPoint }: InstalledDatabase,
-        onProgress: (share: number) => void,
+        options: CopyOptions,
     ): Promise<void> {
         let entries = 0;
         let loaded = 0;
@@ -137,10 +138,11 @@ rmdir "$new"
 chown postgres:postgres "$target"
 chmod 700 "$target"
 sync -f "$target"`,
+            options,
             (line) => {
                 entries = Number(/^@(\d+)$/.exec(line)?.[1] ?? entries);
                 if (/^pg_restore: finished item/.test(line)) {
-                    onProgress(Math.min(1, ++loaded / entries));
+                    options.onProgress(Math.min(1, ++loaded / entries));
                 }
                 return (
                     /^@\d+$/.test(line) ||

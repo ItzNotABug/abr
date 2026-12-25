@@ -6,7 +6,7 @@ import {
     type InstalledDatabase,
     type LiveDatabase,
     type Snapshot,
-    type SnapshotOptions,
+    type CopyOptions,
 } from './engine';
 
 /** Prints the ID of each collection. */
@@ -35,7 +35,7 @@ export class MongoDB extends DatabaseEngine {
 
     protected take(
         live: LiveDatabase,
-        options: SnapshotOptions,
+        options: CopyOptions,
     ): Promise<Snapshot> {
         const user = live.env.MONGO_INITDB_ROOT_USERNAME;
         const password = live.env.MONGO_INITDB_ROOT_PASSWORD;
@@ -65,13 +65,13 @@ done`,
      */
     override async loadDump(
         { service }: InstalledDatabase,
-        onProgress: (share: number) => void,
+        options: CopyOptions,
     ): Promise<void> {
         const sizes = new Map<string, number>();
         const loaded = new Map<string, number>();
         const report = (collection: string, share: number) => {
             loaded.set(collection, (sizes.get(collection) ?? 0) * share);
-            onProgress(sum(loaded) / Math.max(1, sum(sizes)));
+            options.onProgress(sum(loaded) / Math.max(1, sum(sizes)));
         };
         await this.runInstead(
             service,
@@ -91,6 +91,7 @@ mongod --dbpath ${this.dataDir} --shutdown >/dev/null
 rm -rf ${this.dump} ${this.oldDump}
 # the image's own user, in case the service starts mongod as it.
 chown -R mongodb:mongodb ${this.dataDir}`,
+            options,
             (line) => {
                 const [, bytes, file] = /^@(\d+) (.+)\.bson$/.exec(line) ?? [];
                 if (file) sizes.set(file.replace('/', '.'), Number(bytes));

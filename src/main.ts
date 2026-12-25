@@ -5,6 +5,7 @@ import { restore } from './commands/restore';
 import { share } from './commands/share';
 import { start } from './commands/start';
 import type { Context } from './commands/context';
+import { releaseLock } from './docker/lock';
 import { Interrupted } from './errors';
 import { Interrupt } from './interrupt';
 import { PlainUi } from './ui/plain';
@@ -28,11 +29,14 @@ async function main(args: string[]): Promise<number> {
         interrupt.onForce(() => ui.close());
         process.on('uncaughtExceptionMonitor', () => ui.close());
 
-        await ui.showReport(await run(command, { ui, interrupt }));
-        return 0;
+        const report = await run(command, { ui, interrupt });
+        releaseLock();
+        await ui.showReport(report);
+        return report.failed ? 1 : 0;
     } catch (error) {
         if (error instanceof Interrupted) return interrupt.exitCode ?? 1;
         if (error instanceof Cancelled) return 1;
+        releaseLock();
         await ui.showError(error);
         return 1;
     } finally {

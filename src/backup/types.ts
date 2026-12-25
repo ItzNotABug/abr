@@ -20,11 +20,11 @@ export const backupTypes: BackupType[] = [
         name: 'Keep it running',
         downtime: 'No downtime',
         benefits: [
-            'Databases as of one moment',
+            'Each database as of one moment',
             'Users notice nothing',
             'The smallest file',
         ],
-        caution: 'Files uploaded meanwhile may be missing',
+        caution: 'Files added or deleted meanwhile may be missing',
         advice: 'Files and databases must match exactly? Then pause it.',
         interruption: 'none',
     },

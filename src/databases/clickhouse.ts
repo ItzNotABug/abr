@@ -6,7 +6,7 @@ import {
     DatabaseEngine,
     type LiveDatabase,
     type Snapshot,
-    type SnapshotOptions,
+    type CopyOptions,
 } from './engine';
 
 /**
@@ -40,7 +40,7 @@ export class ClickHouse extends DatabaseEngine {
 
     protected async take(
         live: LiveDatabase,
-        { temporary, signal }: SnapshotOptions,
+        { temporary, signal }: CopyOptions,
     ): Promise<Snapshot> {
         // only letters, digits & underscores: ClickHouse escapes anything else in the folder's name.
         const name = `abr_${temporary.id}`;
@@ -54,11 +54,13 @@ export class ClickHouse extends DatabaseEngine {
         ];
 
         temporary.undoWith(
-            inContainer(`rm -rf ${folder} /tmp/${name}.sql /tmp/${name}.log`),
+            // Ctrl+C ends `docker exec`, but not the script. It would put files back.
+            inContainer(`[ ! -f /tmp/${name}.pid ] || kill "$(cat /tmp/${name}.pid)" 2>/dev/null || true
+rm -rf ${folder} /tmp/${name}.*`),
         );
         await docker(
             inContainer(
-                checkedCopy({
+                `echo $$ > /tmp/${name}.pid\n${checkedCopy({
                     // by the names of their folders.
                     tables: `clickhouse-client --query "SELECT uuid FROM system.tables WHERE engine LIKE '%MergeTree' AND total_rows > 0 AND NOT (${isLog})"`,
                     copied: `for part in ${folder}/store/*/*/*_*_*/; do
@@ -84,7 +86,7 @@ done
 find store -mindepth 3 -maxdepth 3 ! -type d | while read -r file; do
   cp -a --parents "$file" ${folder}/ 2>/dev/null || [ ! -e "$file" ]
 done`,
-                }),
+                })}`,
             ),
             { signal, untimed: true },
         );

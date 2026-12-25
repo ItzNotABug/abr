@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { version } from '../../package.json';
-import { AbrError } from '../errors';
+import { AbrError, Interrupted } from '../errors';
 
 const releases =
     'https://github.com/cloudflare/cloudflared/releases/latest/download';
@@ -25,7 +25,7 @@ export interface Tunnel {
  *
  * @returns the program's path.
  */
-export async function requireCloudflared(): Promise<string> {
+export async function requireCloudflared(signal: AbortSignal): Promise<string> {
     const installed = Bun.which('cloudflared');
     if (installed) return installed;
 
@@ -38,7 +38,7 @@ export async function requireCloudflared(): Promise<string> {
     if (await works(program)) return program;
 
     fs.mkdirSync(folder, { recursive: true });
-    await fetchCloudflared(program);
+    await fetchCloudflared(program, signal);
     if (await works(program)) return program;
     throw new AbrError(
         'The downloaded cloudflared doesn’t run on this server.',
@@ -46,11 +46,17 @@ export async function requireCloudflared(): Promise<string> {
     );
 }
 
-async function fetchCloudflared(program: string): Promise<void> {
+async function fetchCloudflared(
+    program: string,
+    signal: AbortSignal,
+): Promise<void> {
     const arch = process.arch === 'x64' ? 'amd64' : process.arch;
     const isMac = process.platform === 'darwin';
     const url = `${releases}/cloudflared-${process.platform}-${arch}${isMac ? '.tgz' : ''}`;
-    const response = await fetch(url).catch((error: Error) => error);
+    const response = await fetch(url, { signal }).catch(
+        (error: Error) => error,
+    );
+    if (signal.aborted) throw new Interrupted();
     if (response instanceof Error || !response.ok) {
         throw new AbrError(
             `Could not download cloudflared: ${response instanceof Error ? response.message : `GitHub answered ${response.status}`}.`,
@@ -60,7 +66,9 @@ async function fetchCloudflared(program: string): Promise<void> {
 
     // to a name of its own first, a download that's cut off must not stay as the program.
     const partial = `${program}.partial`;
-    const data = await response.arrayBuffer();
+    const data = await response.arrayBuffer().catch((error: Error) => {
+        throw signal.aborted ? new Interrupted() : error;
+    });
     if (isMac) {
         const [file] = (await new Bun.Archive(data).files()).values();
         await Bun.write(partial, file ?? '');
@@ -86,6 +94,9 @@ export function startTunnel(program: string, port: number): Tunnel {
         [
             'tunnel',
             '--no-autoupdate',
+            // the rules of the server's own tunnel would go before `--url`.
+            '--config',
+            '/dev/null',
             // over TCP, firewalls often block QUIC's UDP.
             '--protocol',
             'http2',

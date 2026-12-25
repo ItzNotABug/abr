@@ -7,7 +7,7 @@ import {
     type InstalledDatabase,
     type LiveDatabase,
     type Snapshot,
-    type SnapshotOptions,
+    type CopyOptions,
 } from './engine';
 import splitDump from './split-dump.pl' with { type: 'text' };
 
@@ -25,10 +25,12 @@ export class MariaDB extends DatabaseEngine {
     readonly volume = volumeName('appwrite-mariadb');
     readonly dataDir = '/var/lib/mysql';
     override readonly dump = 'mariadb.dump';
+    // the log of the temporary server.
+    override readonly loadSpace = 512 * 1024 * 1024;
 
     protected async take(
         live: LiveDatabase,
-        options: SnapshotOptions,
+        options: CopyOptions,
     ): Promise<Snapshot> {
         // like the image's entrypoint: `MARIADB_*` goes over `MYSQL_*`.
         const password =
@@ -38,7 +40,7 @@ export class MariaDB extends DatabaseEngine {
         }
         const env = { MYSQL_PWD: password };
         const progress = new DumpProgress(
-            await tableSizes(live, env),
+            await tableSizes(live, env).catch(() => new Map()),
             options.onProgress,
         );
 
@@ -49,7 +51,7 @@ export class MariaDB extends DatabaseEngine {
   rm -rf /snapshot/${this.dump}
   mkdir /snapshot/${this.dump}
   # exits with an error if anything can't be read.
-  mariadb-dump --host=127.0.0.1 --port=3306 --user=root --default-character-set=utf8mb4 --all-databases --single-transaction --skip-lock-tables --quick --no-autocommit --hex-blob --routines --triggers --events --flush-privileges 2>/tmp/error | perl -e "$1" /snapshot/${this.dump}
+  mariadb-dump --host=127.0.0.1 --port=3306 --user=root --default-character-set=utf8mb4 --all-databases --single-transaction --skip-lock-tables --quick --max-allowed-packet=1G --no-autocommit --hex-blob --routines --triggers --events --flush-privileges 2>/tmp/error | perl -e "$1" /snapshot/${this.dump}
 }
 # fails if a table is changed or deleted before it's dumped, so all of it again: only one transaction is one moment.
 dump "$1" || dump "$1" || dump "$1" || { cat /tmp/error >&2; exit 1; }
@@ -76,7 +78,7 @@ cat tables`,
      */
     override async loadDump(
         { service }: InstalledDatabase,
-        onProgress: (share: number) => void,
+        options: CopyOptions,
     ): Promise<void> {
         let loaded = 0;
         await this.runInstead(
@@ -90,7 +92,10 @@ mariadb-install-db --user=mysql --datadir="$PWD" --skip-test-db > /tmp/install.l
 # --skip-grant-tables would do too, but refuses events.
 # Appwrite is off, so half of the free memory can speed this up.
 memory=$(awk '/^MemAvailable/ { print int($2 / 2) }' /proc/meminfo)
-mariadbd --user=mysql --datadir="$PWD" --socket=$socket --skip-networking --innodb-buffer-pool-size="\${memory}K" --innodb-log-file-size=512M --innodb-flush-log-at-trx-commit=0 --innodb-doublewrite=0 --innodb-flush-method=nosync > /tmp/server.log 2>&1 &
+# but not more than half of the service's own limit, if it has one.
+limit=$(cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null | head -n 1 || true)
+case "$limit" in ''|max) ;; *) [ $((limit / 2048)) -ge "$memory" ] || memory=$((limit / 2048)) ;; esac
+mariadbd --user=mysql --datadir="$PWD" --socket=$socket --skip-networking --innodb-buffer-pool-size="\${memory}K" --max-allowed-packet=1G --innodb-log-file-size=512M --innodb-flush-log-at-trx-commit=0 --innodb-doublewrite=0 --innodb-flush-method=nosync > /tmp/server.log 2>&1 &
 server=$!
 until mariadb --socket=$socket -e 'SELECT 1' > /dev/null 2>&1; do
   kill -0 $server 2>/dev/null || fail /tmp/server.log
@@ -98,7 +103,7 @@ until mariadb --socket=$socket -e 'SELECT 1' > /dev/null 2>&1; do
 done
 cd ${this.dump}
 export total=$(cat *.zst | wc -c)
-load() { zstd -dcq "$1" | mariadb --socket=$socket && echo "@$(stat -c %s "$1") $total" >&2; }
+load() { zstd -dcq "$1" | mariadb --socket=$socket --max-allowed-packet=1G && echo "@$(stat -c %s "$1") $total" >&2; }
 export -f load
 load first.sql.zst
 # the largest first, so that none is left alone at the end. 255 stops the others.
@@ -112,10 +117,11 @@ done
 cd ..
 rm -r ${this.dump}
 sync -f .`,
+            options,
             (line) => {
                 const [, bytes, total] = /^@(\d+) (\d+)$/.exec(line) ?? [];
                 loaded += Number(bytes ?? 0);
-                if (total) onProgress(loaded / Number(total));
+                if (total) options.onProgress(loaded / Number(total));
                 return Boolean(total);
             },
         );

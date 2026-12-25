@@ -81,14 +81,17 @@ async function warnLeftovers(ui: Ui): Promise<void> {
 }
 
 function report(
-    { file, downtime }: BackupResult,
+    { file, downtime, answers }: BackupResult,
     { notCovered }: Install,
     took: number,
 ): Report {
     return {
-        title: downtime
-            ? `Backup complete, Appwrite was off for ${formatDuration(downtime)}`
-            : 'Backup complete, Appwrite was never off',
+        title: !answers
+            ? 'Backup complete, but Appwrite doesn’t answer yet'
+            : downtime
+              ? `Backup complete, Appwrite was off for ${formatDuration(downtime)}`
+              : 'Backup complete, Appwrite was never off',
+        failed: !answers,
         facts: [
             ['File', file.path],
             [
@@ -97,9 +100,16 @@ function report(
             ],
             ['Took', formatDuration(took)],
         ],
-        notes: notCovered.length
-            ? [`Not in the backup: ${notCovered.join('; ')}.`]
-            : [],
+        notes: [
+            ...(answers
+                ? []
+                : [
+                      'Look at "docker compose logs appwrite" in the appwrite folder.',
+                  ]),
+            ...(notCovered.length
+                ? [`Not in the backup: ${notCovered.join('; ')}.`]
+                : []),
+        ],
         command: copyCommand(file),
     };
 }

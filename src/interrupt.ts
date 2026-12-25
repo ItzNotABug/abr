@@ -14,6 +14,7 @@ export class Interrupt {
     readonly #controller = new AbortController();
     readonly #forceSteps: (() => void)[] = [];
     #received: StopSignal | null = null;
+    #hasTerminal = true;
     #guard: { warn: () => void; warned: boolean } | null = null;
 
     get signal(): AbortSignal {
@@ -23,6 +24,11 @@ export class Interrupt {
     /** The shell's exit code for the signal that stopped ABR, e.g. 130 for Ctrl+C. */
     get exitCode(): number | null {
         return this.#received && 128 + os.constants.signals[this.#received];
+    }
+
+    /** `false` once the terminal is gone, so nobody can answer anymore. */
+    get hasTerminal(): boolean {
+        return this.#hasTerminal;
     }
 
     listen(): void {
@@ -41,7 +47,10 @@ export class Interrupt {
     trigger(name: StopSignal): void {
         if (this.#guard) {
             // a dropped SSH connection sends it more than once, the work goes on.
-            if (name === 'SIGHUP') return;
+            if (name === 'SIGHUP') {
+                this.#hasTerminal = false;
+                return;
+            }
             if (!this.#guard.warned) {
                 this.#guard.warned = true;
                 return this.#guard.warn();

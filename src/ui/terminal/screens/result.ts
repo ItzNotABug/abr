@@ -96,7 +96,7 @@ function closing(
 function drawFinishedMap(
     canvas: Canvas,
     rect: Rect,
-    { sizes, done, command }: Job,
+    { sizes, done, dumped, command }: Job,
 ): number {
     if (!sizes.size || rect.height < 7) return rect.y;
     const height = Math.min(rect.height, mapRows + 2);
@@ -106,7 +106,7 @@ function drawFinishedMap(
         { right: `${sizes.size} of ${sizes.size}` },
     );
     const map = { ...inner, y: rect.y + 1, height: height - 2 };
-    drawMovingMap(canvas, map, sizes, done);
+    drawMovingMap(canvas, map, sizes, done, dumped);
     return rect.y + height;
 }
 

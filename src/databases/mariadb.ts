@@ -21,6 +21,7 @@ export class MariaDB extends DatabaseEngine {
     readonly name = 'MariaDB';
     readonly volume = volumeName('appwrite-mariadb');
     readonly dataDir = '/var/lib/mysql';
+    readonly method = 'copy';
     /** From ABR 0.2.0-beta.1, which had to insert every row again. */
     override readonly dump = 'mariadb.dump';
     // a whole copy, compressed only in the backup.

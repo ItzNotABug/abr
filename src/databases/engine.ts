@@ -61,6 +61,8 @@ export abstract class DatabaseEngine {
     readonly holdsProjects: boolean = true;
     /** The folder that a snapshot can hold instead of data files, loaded again by {@link loadDump}. */
     readonly dump: string | null = null;
+    /** What a hot backup does with it: freeze it in place, copy its files or dump it. How far a dump is can't be told in bytes. */
+    abstract readonly method: 'snapshot' | 'copy' | 'dump';
     /** The most a dump or copy usually takes of its database's size on the disk, to tell whether a backup fits. */
     readonly dumpShare: number = 0.25;
     /** The bytes that loading the dump takes on the disk for a while, besides the data. */

@@ -230,16 +230,16 @@ const scenes: Record<string, (session: Session) => void> = {
         ),
     progress: ({ ui }) => {
         ui.begin('backup');
-        ui.plan(['Dump MariaDB', 'Snapshot ClickHouse', 'Write the file']);
+        ui.plan(['Copy MariaDB', 'Snapshot ClickHouse', 'Write the file']);
         ui.next();
-        ui.volumes(volumes);
+        ui.volumes(volumes, new Set());
         ui.moved('appwrite_appwrite-mariadb', 2000 * MB);
         for (let i = 0; i < 9; i++)
             ui.warn('Something long happened. '.repeat(6));
     },
     report: ({ ui }) => {
         ui.begin('backup');
-        ui.volumes(volumes);
+        ui.volumes(volumes, new Set());
         ask(
             ui.showReport({
                 title: 'Backup complete',
@@ -270,7 +270,7 @@ describe.each(windows)('at %ix%i', (width, height) => {
     test('the question over a running restore keeps its frame', async () => {
         const { ui, interrupt, keys, frame } = await openUi(width, height);
         ui.begin('restore');
-        ui.volumes(volumes);
+        ui.volumes(volumes, new Set());
         void interrupt.guard(
             () => {},
             () => new Promise(() => {}),
@@ -361,7 +361,7 @@ test('100% only shows once Appwrite answers', async () => {
     ui.plan(['Restore', 'Start Appwrite']);
     ui.next();
     ui.appwrite('stopped');
-    ui.volumes(volumes);
+    ui.volumes(volumes, new Set());
     for (const [volume, size] of volumes) ui.moved(volume, size);
     expect(await frame()).toContain('99%');
     ui.next();
@@ -369,4 +369,31 @@ test('100% only shows once Appwrite answers', async () => {
     const text = await frame();
     expect(text).toContain('0:00  Data is back');
     expect(text).not.toContain('100%');
+});
+
+test('a dump shows how far it is, but no bytes', async () => {
+    const { ui, frame } = await openUi(100, 30);
+    const dump = 'appwrite_appwrite-postgresql';
+    const uploads = 'appwrite_appwrite-uploads';
+    ui.begin('backup');
+    ui.plan(['Dump PostgreSQL', 'Write the file']);
+    ui.next();
+    const all = new Map([
+        [dump, 7700 * MB],
+        [uploads, 900 * MB],
+    ]);
+    ui.volumes(all, new Set([dump]));
+    ui.moved(dump, 0.36 * 7700 * MB);
+    const during = await frame();
+    expect(during).toContain('36%');
+    // the size of a volume is right, but nothing was copied yet.
+    expect(during).not.toMatch(/B of|B\/s/);
+
+    ui.moved(dump, 7700 * MB);
+    ui.next();
+    ui.moved(uploads, 450 * MB);
+    const after = await frame();
+    expect(after).toMatch(/Saved PostgreSQL +│|Saved PostgreSQL *$/m);
+    // the total has no byte of the dump in it.
+    expect(after).toContain('450 MB of 900 MB');
 });

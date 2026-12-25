@@ -25,6 +25,8 @@ export class PlainUi implements Ui {
     #percent = 0;
     #total = 0;
     readonly #moved = new Map<string, number>();
+    /** Then the bytes of the whole job aren't known. */
+    #hasDump = false;
 
     async chooseCommand(): Promise<never> {
         throw new UsageError(
@@ -110,8 +112,9 @@ export class PlainUi implements Ui {
         this.#current++;
     }
 
-    volumes(sizes: Map<string, number>): void {
+    volumes(sizes: Map<string, number>, dumped: Set<string>): void {
         this.#moved.clear();
+        this.#hasDump = dumped.size > 0;
         this.#total = sum(sizes.values());
     }
 
@@ -128,7 +131,8 @@ export class PlainUi implements Ui {
         const percent = Math.floor((done / total) * 10) * 10;
         if (percent <= this.#percent || percent >= 100) return;
         this.#percent = percent;
-        print(`  ${percent}%, ${formatSize(done)} of ${formatSize(total)}`);
+        const bytes = `, ${formatSize(done)} of ${formatSize(total)}`;
+        print(`  ${percent}%${this.#hasDump ? '' : bytes}`);
     }
 
     warn(message: string): void {

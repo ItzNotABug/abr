@@ -397,7 +397,7 @@ const drawPreview: Record<CommandName, Preview> = {
                           value: [
                               ...databases.map(
                                   ({ engine }) =>
-                                      `${engine.dump ? 'dump' : 'snapshot'} ${engine.name}`,
+                                      `${engine.method} ${engine.name}`,
                               ),
                               'write the file',
                           ].join(', '),

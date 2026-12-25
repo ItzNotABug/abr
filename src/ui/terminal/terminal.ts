@@ -207,8 +207,8 @@ export class TerminalUi implements Ui {
         this.#showShare();
     }
 
-    volumes(sizes: Map<string, number>): void {
-        this.#job?.volumes(sizes);
+    volumes(sizes: Map<string, number>, dumped: Set<string>): void {
+        this.#job?.volumes(sizes, dumped);
     }
 
     moved(volume: string, bytes: number): void {

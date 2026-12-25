@@ -158,7 +158,7 @@ export async function restoreBackup(
         ...dumps.map(({ name }) => `Load ${name}`),
         'Start Appwrite',
     ]);
-    progress.volumes(sizes);
+    progress.volumes(sizes, new Set(dumps.map(({ volume }) => volume)));
 
     const temporary = new Temporary();
     let startedAt = Date.now();

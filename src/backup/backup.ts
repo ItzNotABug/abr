@@ -62,14 +62,15 @@ export async function createBackup({
     const snapshots = new Map<string, Snapshot>();
 
     progress.plan([
-        ...databases.map(({ engine }) =>
-            engine.dump ? `Dump ${engine.name}` : `Snapshot ${engine.name}`,
+        ...databases.map(
+            ({ engine }) => `${verbs[engine.method]} ${engine.name}`,
         ),
         ...interruptionSteps[type.interruption].before,
         'Write the file',
         ...interruptionSteps[type.interruption].after,
     ]);
-    progress.volumes(sizes);
+    const dumped = databases.filter(({ engine }) => engine.method === 'dump');
+    progress.volumes(sizes, new Set(dumped.map(({ engine }) => engine.volume)));
 
     const file = newBackupPath(passphrase !== null);
     const temporary = new Temporary();
@@ -187,6 +188,8 @@ export async function createBackup({
     }
     return { file: describeBackup(file), downtime, answers: isUp };
 }
+
+const verbs = { snapshot: 'Snapshot', copy: 'Copy', dump: 'Dump' };
 
 const interruptionSteps = {
     none: { before: [], after: [] },

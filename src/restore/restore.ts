@@ -200,7 +200,10 @@ export async function restoreBackup(
                             (engine) => engine.volume === volume,
                         );
                         // these are only there once they're loaded.
-                        if (!isDump) progress.moved(volume, bytes);
+                        if (isDump) return;
+                        // tar's headers count too.
+                        const size = sizes.get(volume) ?? 0;
+                        progress.moved(volume, Math.min(bytes, size));
                     }),
                 });
                 for (const [volume, size] of sizes) {

@@ -21,11 +21,13 @@ export function checkSpace(
     const inDumps = [...sizes].map(
         ([volume, size]) => size * (shares.get(volume) ?? 0),
     );
-    const inFiles = [...sizes].map(([volume, size]) =>
-        shares.has(volume) ? 0 : size,
-    );
+    // a copy of files is only compressed in the backup, to half of its size or less.
+    const inFile = [...sizes].map(([volume, size]) => {
+        const share = shares.get(volume);
+        return size * (share ? Math.min(0.5, share) : 1);
+    });
     return findShortage([
         [docker, sum(inDumps)],
-        [folder, sum(inDumps) + sum(inFiles)],
+        [folder, sum(inFile)],
     ]);
 }

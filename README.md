@@ -54,7 +54,7 @@ Every question has an option for scripts, see `abr --help`. ABR exits with 0 onl
 | `semi-hot` | Is paused          | Files and databases match exactly. Requests wait until it's done.         |
 | `cold`     | Is stopped         | Like semi-hot, and databases are closed cleanly. Best before an upgrade.  |
 
-- A hot backup dumps the databases, and only counts as complete once every table is in it.
+- A hot backup copies the databases while they run, and only counts as complete once every table is in it. For MariaDB it needs free space for a whole copy of the database until it's done.
 - If the install is already stopped and should stay that way, use semi-hot.
 
 What's in a backup:

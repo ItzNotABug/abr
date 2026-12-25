@@ -396,4 +396,17 @@ test('a dump shows how far it is, but no bytes', async () => {
     expect(after).toMatch(/Saved PostgreSQL +│|Saved PostgreSQL *$/m);
     // the total has no byte of the dump in it.
     expect(after).toContain('450 MB of 900 MB');
+    expect(after).toContain('PostgreSQL ✓');
+    // the file has much less than that of it.
+    expect(after).not.toContain('7.5 GB');
+});
+
+test('a schedule that someone edited is on, but nobody knows when', async () => {
+    const { ui, keys, frame } = await openUi(140, 40);
+    const edited = { ...suggested, folder: '', state: 'edited' as const };
+    ask(ui.chooseCommand({ ...overview, schedule: edited }));
+    keys.pressArrow('down');
+    const text = await frame();
+    expect(text).toContain('! /etc/cron.d/abr was edited');
+    expect(text).not.toContain('the next in');
 });

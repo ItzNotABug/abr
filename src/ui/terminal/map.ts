@@ -154,7 +154,7 @@ export function drawMovingMap(
     rect: Rect,
     sizes: Map<string, number>,
     moved: Map<string, number>,
-    dumped: Set<string>,
+    estimated: Set<string>,
 ): void {
     for (const block of layOutMap(sizes, rect)) {
         const { x, y, width, height, label, size } = block;
@@ -168,10 +168,14 @@ export function drawMovingMap(
             bold: isDone || isMoving,
             color: isDone || isMoving ? 'text' : 'soft',
         });
-        const isDump = block.volumes.some((volume) => dumped.has(volume));
+        const isEstimated = block.volumes.some((volume) =>
+            estimated.has(volume),
+        );
         const amount = !isMoving
-            ? formatSize(size)
-            : isDump
+            ? isDone && isEstimated
+                ? ''
+                : formatSize(size)
+            : isEstimated
               ? `${Math.floor((done / size) * 100)}%`
               : `${formatSize(done)} of ${formatSize(size)}`;
         canvas.text(

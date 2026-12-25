@@ -74,8 +74,8 @@ export async function createBackup({
         copies.length ? 'Write the rest' : 'Write the file',
         ...interruptionSteps[type.interruption].after,
     ]);
-    const dumped = databases.filter(({ engine }) => engine.method === 'dump');
-    progress.volumes(sizes, new Set(dumped.map(({ engine }) => engine.volume)));
+    const copied = new Set(copies.map(({ engine }) => engine.volume));
+    progress.volumes(sizes, copied);
 
     const file = newBackupPath(passphrase !== null);
     const temporary = new Temporary();
@@ -149,10 +149,13 @@ export async function createBackup({
                 const snapshot = await engine.snapshot(live, {
                     ...options,
                     volume: target,
-                    onProgress: (share) => progress.moved(volume, share * size),
+                    // half of it is the copy, the other half its way into the file.
+                    onProgress: (share) =>
+                        progress.moved(volume, (share * size) / 2),
                 });
+                snapshots.set(volume, snapshot);
                 inFile.set(volume, snapshot.size ?? 0);
-                progress.moved(volume, size);
+                progress.moved(volume, size / 2);
             }
             // the last moment before the volumes are read.
             if (type.interruption === 'none')
@@ -161,9 +164,11 @@ export async function createBackup({
             rest = { position, since: Date.now() };
         };
         const follow = followVolumes(inFile, (volume, bytes) => {
-            // copied ones are done already.
-            if (!copies.some(({ engine }) => engine.volume === volume))
-                progress.moved(volume, bytes);
+            if (!copied.has(volume)) return progress.moved(volume, bytes);
+            const size = sizes.get(volume) ?? 0;
+            // unknown until the copy is done.
+            const copy = snapshots.get(volume)?.size;
+            if (copy) progress.moved(volume, ((1 + bytes / copy) * size) / 2);
         });
         const copying = copyAll();
         const archive = writeArchive(

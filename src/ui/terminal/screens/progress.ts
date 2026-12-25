@@ -189,7 +189,7 @@ function drawSteps(canvas: Canvas, { x, y, width }: Rect, steps: Step[]): void {
 
 /** The map, in grey while sizes are only expected. */
 function drawVolumesPanel(canvas: Canvas, rect: Rect, job: Job): void {
-    const { sizes, expected, done, dumped, command } = job;
+    const { sizes, expected, done, estimated, command } = job;
     const finished = [...sizes].filter(
         ([volume, size]) => (done.get(volume) ?? 0) >= size,
     ).length;
@@ -203,7 +203,7 @@ function drawVolumesPanel(canvas: Canvas, rect: Rect, job: Job): void {
         // the map has its own rows of labels, so it needs no empty one.
         const y = rect.y + 1;
         const map = { ...inner, y, height: rect.height - 2 };
-        drawMovingMap(canvas, map, known, done, dumped);
+        drawMovingMap(canvas, map, known, done, estimated);
         return;
     }
     canvas.paragraph(

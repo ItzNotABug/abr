@@ -9,8 +9,8 @@ export interface Progress {
     next(): void;
     /** How far the current step is, for steps that aren't about volumes. */
     amount(done: number, total: number): void;
-    /** The volumes the job moves & their bytes, in order. All of them together are the whole job. Of dumped ones only the share is right. */
-    volumes(sizes: Map<string, number>, dumped: Set<string>): void;
+    /** The volumes the job moves & their bytes, in order. All of them together are the whole job. Of estimated ones only the share is right. */
+    volumes(sizes: Map<string, number>, estimated: Set<string>): void;
     /** How many bytes of a volume are done by now. */
     moved(volume: string, bytes: number): void;
     /** Appwrite's state changed. */

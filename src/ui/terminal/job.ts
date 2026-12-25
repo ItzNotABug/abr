@@ -27,7 +27,7 @@ export class Job implements Progress {
     readonly log: LogEntry[] = [];
     sizes = new Map<string, number>();
     readonly done = new Map<string, number>();
-    dumped = new Set<string>();
+    estimated = new Set<string>();
     /** Bytes moved in each second. */
     readonly speeds: number[] = [];
     state: AppwriteState = 'running';
@@ -74,10 +74,10 @@ export class Job implements Progress {
         return total ? Math.min(1, done / total) : null;
     }
 
-    /** The bytes that were really copied, so without dumps. */
+    /** The bytes that were really copied, so without estimated ones. */
     get amounts(): { done: number; total: number } {
         const volumes = [...this.sizes.keys()];
-        return this.#add(volumes.filter((name) => !this.dumped.has(name)));
+        return this.#add(volumes.filter((name) => !this.estimated.has(name)));
     }
 
     #add(volumes: string[]): { done: number; total: number } {
@@ -122,9 +122,9 @@ export class Job implements Progress {
         this.#part = { done, total };
     }
 
-    volumes(sizes: Map<string, number>, dumped: Set<string>): void {
+    volumes(sizes: Map<string, number>, estimated: Set<string>): void {
         this.sizes = sizes;
-        this.dumped = dumped;
+        this.estimated = estimated;
         this.#movingSince = null;
         this.#sampled = { at: Date.now(), bytes: 0 };
         this.speeds.length = 0;
@@ -137,7 +137,7 @@ export class Job implements Progress {
         this.done.set(volume, bytes);
         if (!wasDone && bytes >= size) {
             const verb = this.command === 'restore' ? 'Restored' : 'Saved';
-            const bytes = this.dumped.has(volume)
+            const bytes = this.estimated.has(volume)
                 ? ''
                 : `, ${formatSize(size)}`;
             this.#write(`${verb} ${volumeLabel(volume)}${bytes}`);

@@ -1,0 +1,98 @@
+import * as fs from 'node:fs';
+import { appwriteDir, readCompose } from '../appwrite/compose';
+import { describeInstall, type Install } from '../appwrite/install';
+import {
+    buildsVolume,
+    isAppwriteVolume,
+    knownVolumes,
+    skippedVolumes,
+    volumeName,
+} from '../appwrite/volumes';
+import type { BackupContents } from '../archive/reader';
+import { dockerList } from '../docker/docker';
+
+/** What a restore replaces. Nothing is removed before a person agreed to exactly this. */
+export interface Removal {
+    containers: string[];
+    volumes: {
+        name: string;
+        /** Whether the backup brings it back. */
+        inBackup: boolean;
+        /** Containers outside of Appwrite that use it, & would keep it from being removed. */
+        usedBy: string[];
+    }[];
+    /** Whether there's an `appwrite` folder, which is kept under another name. */
+    folder: boolean;
+    /** Files Appwrite uses now that the backup doesn't have. */
+    filesNotInBackup: string[];
+    /** `true` if the backup has no compiled functions & sites, so the ones here stay. */
+    keepsBuilds: boolean;
+}
+
+/** Finds what's in the way of a backup: the install's containers, & Appwrite's volumes. */
+export async function findRemoval(contents: BackupContents): Promise<Removal> {
+    const install = await currentInstall();
+    // the install's own project, another stack named `appwrite` isn't part of it.
+    const project = `label=com.docker.compose.project=${install?.project ?? 'appwrite'}`;
+    const [containers, projectVolumes, allVolumes] = await Promise.all([
+        dockerList(['ps', '-a', '--filter', project, '--format', '{{.Names}}']),
+        dockerList(['volume', 'ls', '-q', '--filter', project]),
+        dockerList(['volume', 'ls', '-q']),
+    ]);
+
+    // backups of ABR before 0.2 have no builds: replacing them with nothing would lose the only copy.
+    const keepsBuilds =
+        !contents.volumes.includes(buildsVolume) &&
+        allVolumes.includes(buildsVolume);
+    const kept = [
+        ...Object.keys(skippedVolumes).map(volumeName),
+        ...(install?.skipped ?? []),
+        ...(keepsBuilds ? [buildsVolume] : []),
+    ].filter((name) => !contents.volumes.includes(name));
+
+    // not every volume that looks like Appwrite's, one may be a copy someone made by hand.
+    const wanted = [
+        ...projectVolumes.filter((name) => isAppwriteVolume(name)),
+        ...knownVolumes,
+        ...(install?.volumes ?? []),
+        ...contents.volumes,
+    ];
+    const names = allVolumes.filter(
+        (name) => wanted.includes(name) && !kept.includes(name),
+    );
+
+    return {
+        containers,
+        volumes: await Promise.all(
+            names.map(async (name) => ({
+                name,
+                inBackup: contents.volumes.includes(name),
+                usedBy: (
+                    await dockerList([
+                        'ps',
+                        '-a',
+                        '--filter',
+                        `volume=${name}`,
+                        '--format',
+                        '{{.Names}}',
+                    ])
+                ).filter((user) => !containers.includes(user)),
+            })),
+        ),
+        folder: fs.existsSync(appwriteDir()),
+        filesNotInBackup: (install?.files ?? []).filter(
+            (file) => !contents.files.includes(file),
+        ),
+        keepsBuilds,
+    };
+}
+
+/** The install that's here now, `null` if there's none or it's too broken to read, e.g. after a failed restore. */
+async function currentInstall(): Promise<Install | null> {
+    if (!fs.existsSync(appwriteDir())) return null;
+    try {
+        return describeInstall(await readCompose(), appwriteDir());
+    } catch {
+        return null;
+    }
+}

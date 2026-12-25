@@ -32,8 +32,6 @@ export interface Removal {
     isUnsure: boolean;
     /** Whether there's an `appwrite` folder, which is kept under another name. */
     folder: boolean;
-    /** The services that Compose starts now, `null` if there's no working install. */
-    services: string[] | null;
     /** Files of the current folder that the backup doesn't have, so they're kept. */
     filesNotInBackup: string[];
     /** `true` if the backup has no compiled functions & sites, so the ones here stay. */
@@ -97,7 +95,6 @@ export async function findRemoval(
         problem,
         isUnsure,
         folder: fs.existsSync(appwriteDir()),
-        services: setup?.services ?? null,
         filesNotInBackup: (setup?.files ?? filesIn(appwriteDir())).filter(
             (file) =>
                 !contents.files.includes(file) &&

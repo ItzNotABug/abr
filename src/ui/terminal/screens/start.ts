@@ -198,7 +198,7 @@ function describeRoom({ measure, backups }: Overview): string {
     const { free } = measure.folder;
     const last = backups[0];
     const more = last ? roomForBackups(free, last.size) : 0;
-    return `${formatSize(free)} free${more ? `, room for about ${more} more` : ''}`;
+    return `${formatSize(free)} free${more ? `, room for about ${more} more backups` : ''}`;
 }
 
 function drawHeader(canvas: Canvas, overview: Overview): void {
@@ -228,15 +228,7 @@ function drawHeader(canvas: Canvas, overview: Overview): void {
         color: 'soft',
         max: end - start - place - 2,
     });
-    const room = describeRoom(overview);
-    canvas.text(
-        x,
-        3,
-        room && `${room} backups`.replace(/(free) backups$/, '$1'),
-        {
-            color: 'muted',
-        },
-    );
+    canvas.text(x, 3, describeRoom(overview), { color: 'muted' });
 }
 
 function drawShortHeader(canvas: Canvas, overview: Overview): void {

@@ -94,7 +94,7 @@ function report(
     plan: RestorePlan,
     { oldFolder, downtime, answers }: RestoreResult,
 ): Report {
-    const { file, removal, folder, otherServices } = plan;
+    const { file, removal, folder } = plan;
     const kept = [...removal.filesNotInBackup, ...folder.moved];
     return {
         title: answers
@@ -124,7 +124,6 @@ function report(
                       `The backup’s Compose files named ${folder.formerDir}, now they name ${appwriteDir()}.`,
                   ]
                 : []),
-            ...(otherServices ? [otherServices] : []),
             ...missingFacts(plan),
             'On a new domain? Change it in appwrite/.env, then run "docker compose up -d" there.',
         ],

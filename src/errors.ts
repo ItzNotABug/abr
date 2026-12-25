@@ -17,7 +17,6 @@ export class UsageError extends AbrError {}
 export class DockerError extends AbrError {
     constructor(
         message: string,
-        readonly exitCode: number | null,
         readonly output: string,
     ) {
         super(message);

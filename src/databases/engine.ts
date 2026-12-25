@@ -172,14 +172,13 @@ export abstract class DatabaseEngine {
         tools: CheckedCopy & {
             args?: string[];
             /** Passed on by name, so that secrets stay out of `ps`. */
-            env?: Record<string, string>;
-            input?: string;
+            env: Record<string, string>;
             /** Gets stderr line by line, returns `true` for lines that aren't errors. */
             onNote?: (line: string) => boolean;
         },
     ): Promise<Snapshot> {
         const volume = await temporary.volume(this.id);
-        const env = tools.env ?? {};
+        const { env } = tools;
         const output = await temporary.run(
             {
                 image: live.image,
@@ -200,7 +199,7 @@ export abstract class DatabaseEngine {
                     ...(tools.args ?? []),
                 ],
             },
-            { signal, env, input: tools.input, onNote: tools.onNote },
+            { signal, env, onNote: tools.onNote },
         );
         return { volume, folder: '', size: Number.parseInt(output, 10) };
     }
@@ -245,10 +244,3 @@ interface ContainerInfo {
     Image: string;
     Config: { Env: string[] };
 }
-
-/**
- * Shell line raising the soft limit of open files to the hard one: databases need about one per table,
- * & Docker often starts containers with 1024. Capped, as MariaDB's tools allocate memory per allowed file.
- */
-export const raiseOpenFiles =
-    'hard=$(ulimit -Hn); { [ "$hard" = unlimited ] || [ "$hard" -gt 1048576 ]; } && hard=1048576; ulimit -n "$hard" || true';

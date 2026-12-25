@@ -2,7 +2,6 @@ import { volumeName } from '../appwrite/volumes';
 import { AbrError } from '../errors';
 import {
     DatabaseEngine,
-    raiseOpenFiles,
     type InstalledDatabase,
     type LiveDatabase,
     type Snapshot,
@@ -71,21 +70,20 @@ done | xargs -0r zcat | grep -oE '"uuid":"[0-9a-f]+"' | cut -d'"' -f4`,
         { service }: InstalledDatabase,
         options: CopyOptions,
     ): Promise<void> {
-        const sizes = new Map<string, number>();
-        const loaded = new Map<string, number>();
-        const report = (collection: string, share: number) => {
-            loaded.set(collection, (sizes.get(collection) ?? 0) * share);
-            options.onProgress(sum(loaded) / Math.max(1, sum(sizes)));
-        };
+        let files = 0;
+        let loaded = 0;
         await this.runInstead(
             service,
-            `${raiseOpenFiles}
+            `# it needs about an open file per collection, Docker often starts containers with 1024. Capped, as tools can allocate memory for each.
+hard=$(ulimit -Hn)
+if [ "$hard" = unlimited ] || [ "$hard" -gt 1048576 ]; then hard=1048576; fi
+ulimit -n "$hard" || true
 fail() { tail -n 20 "$1" >&2; exit 1; }
 cd ${this.dataDir}
 mongod --dbpath ${this.dataDir} --bind_ip 127.0.0.1 --fork --logpath /tmp/mongod.log --quiet >/dev/null || fail /tmp/mongod.log
 # \`--stopOnError\`, it otherwise skips documents it can't insert & still exits 0.
 if [ -d ${this.dump} ]; then
-  find ${this.dump} -name '*.bson.gz' -printf '@%s %P\\n' >&2
+  echo "@$(find ${this.dump} -name '*.bson.gz' | wc -l)" >&2
   # it waits more than it computes, so more at once than there are CPUs.
   mongorestore --stopOnError --gzip --numParallelCollections=8 --numInsertionWorkersPerCollection=4 --oplogReplay ${this.dump}
 else
@@ -97,21 +95,13 @@ rm -rf ${this.dump} ${this.oldDump}
 chown -R mongodb:mongodb ${this.dataDir}`,
             options,
             (line) => {
-                const [, bytes, file] =
-                    /^@(\d+) (.+)\.bson\.gz$/.exec(line) ?? [];
-                if (file) sizes.set(file.replace('/', '.'), Number(bytes));
-                const [, done] =
-                    /\tfinished restoring (.+) \(\d+ documents?/.exec(line) ??
-                    [];
-                if (done) report(done, 1);
-                const [, current, percent] =
-                    /\]\s+(\S+)\s.*\((\d+(?:\.\d+)?)%\)$/.exec(line) ?? [];
-                if (current) report(current, Number(percent) / 100);
-                return Boolean(file || done || current);
+                const isCount = line.startsWith('@');
+                if (isCount) files = Number(line.slice(1));
+                const isDone = line.includes('\tfinished restoring ');
+                // the dump of an old backup is one file, so nothing is counted.
+                if (isDone && files) options.onProgress(++loaded / files);
+                return isCount || isDone;
             },
         );
     }
 }
-
-const sum = (bytes: Map<string, number>) =>
-    [...bytes.values()].reduce((all, size) => all + size, 0);

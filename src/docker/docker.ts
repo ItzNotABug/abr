@@ -109,7 +109,7 @@ export function docker(
                 ? `docker ${args[0]} didn’t answer within a minute.`
                 : output ||
                   `docker ${args[0]} ended with ${killedBy ?? `exit code ${code}`}.`;
-            reject(new DockerError(reason, code, output));
+            reject(new DockerError(reason, output));
         });
     });
 }

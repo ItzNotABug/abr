@@ -29,8 +29,6 @@ interface AnswerOption {
 
 /** Wider tables are hard to read across. */
 const tableWidth = 76;
-/** The volumes that are the same here & in the backup, the largest ones. */
-const sameShown = 4;
 
 /** The word to type before anything is deleted: the server's name, if that says anything & isn't too long to type. */
 export function confirmationWord(name: string): string {
@@ -207,29 +205,22 @@ function listChanges(
         ...contents.volumes.keys(),
     ]);
     const volumes = [...names]
-        .map((name) => ({
-            name,
-            now: current.get(name),
-            then: contents.volumes.get(name),
-        }))
+        .map((name) => {
+            const now = current.get(name);
+            const then = contents.volumes.get(name);
+            // what's lost goes before what's new, & both before the rest.
+            const rank = then === undefined ? 0 : now === undefined ? 1 : 2;
+            return { name, now, then, rank };
+        })
         .sort(
             (a, b) =>
+                a.rank - b.rank ||
                 Math.max(b.now ?? 0, b.then ?? 0) -
-                Math.max(a.now ?? 0, a.then ?? 0),
+                    Math.max(a.now ?? 0, a.then ?? 0),
         );
-    const isSame = ({ now, then }: (typeof volumes)[number]) =>
-        now !== undefined && then !== undefined;
-    // what's lost before what's new.
-    const different = volumes
-        .filter((volume) => !isSame(volume))
-        .sort((a, b) => Number(!b.then) - Number(!a.then));
-    const same = volumes.filter(isSame);
-    const fitting = [...different, ...same.slice(0, sameShown)];
-    const alone =
-        fitting.length > limit || same.length > sameShown
-            ? fitting.slice(0, limit - 1)
-            : fitting;
-    const rest = volumes.filter((volume) => !alone.includes(volume));
+    const own = volumes.length > limit ? limit - 1 : volumes.length;
+    const alone = volumes.slice(0, own);
+    const rest = volumes.slice(own);
     const total = (all: typeof volumes, side: 'now' | 'then') =>
         formatSize(sum(all.map((volume) => volume[side] ?? 0)));
     return [
@@ -313,7 +304,7 @@ function drawTimeLine(
 
 /** What the table can't say. The first ones matter most, as a small window may not have room for all. */
 function listFacts(plan: RestorePlan, saved: BackupFile | null): Fact[] {
-    const { removal, otherServices, folder } = plan;
+    const { removal, folder } = plan;
     return [
         { label: 'Replaces', value: describeTarget(plan) },
         ...(removal.isUnsure
@@ -334,15 +325,6 @@ function listFacts(plan: RestorePlan, saved: BackupFile | null): Fact[] {
                       label: 'Saved',
                       value: `✓ This server, ${ago(saved.createdAt)}, ${formatSize(saved.size)}. You can come back to it`,
                       color: 'good' as const,
-                  },
-              ]
-            : []),
-        ...(otherServices
-            ? [
-                  {
-                      label: 'Services',
-                      value: otherServices,
-                      color: 'warn' as const,
                   },
               ]
             : []),

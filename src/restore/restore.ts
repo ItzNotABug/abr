@@ -34,8 +34,6 @@ export interface RestorePlan {
     current: Map<string, number>;
     /** The backup's `appwrite` folder, ready next to the current one. */
     folder: NewFolder;
-    /** How the services will differ from those that are here now, `null` if they don't. */
-    otherServices: string | null;
 }
 
 export interface RestoreOptions {
@@ -101,7 +99,6 @@ export async function planRestore(
         removal,
         current: sizes,
         folder,
-        otherServices: compareServices(removal.services, folder.services),
     };
 }
 
@@ -262,25 +259,6 @@ async function downloadImages(
 
 const incomplete =
     'Appwrite is incomplete now. Run "abr restore" again to replace it.';
-
-/** Tells what starts now that didn't before, & the other way round. `null` if it's the same, or nothing was here. */
-export function compareServices(
-    before: string[] | null,
-    after: string[],
-): string | null {
-    if (!before) return null;
-    const without = (all: string[], others: string[]) =>
-        all.filter((service) => !others.includes(service)).join(', ');
-    const started = without(after, before);
-    const gone = without(before, after);
-    const changes = [
-        ...(started ? [`also starts ${started}`] : []),
-        ...(gone ? [`doesn’t start ${gone}`] : []),
-    ];
-    return changes.length
-        ? `Unlike before, Appwrite ${changes.join(' and ')}. That’s how the backup’s Compose files have it.`
-        : null;
-}
 
 async function removeInstall({ containers, volumes }: Removal): Promise<void> {
     if (containers.length) {

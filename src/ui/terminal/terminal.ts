@@ -324,36 +324,28 @@ export class TerminalUi implements Ui {
     readonly #status = (): Status => {
         const job = this.#job;
         if (job && job.state !== 'running') return describeOff(job);
+        const good = (text: string): Status => ({
+            mark: '●',
+            text,
+            color: 'good',
+        });
+        const wasOff =
+            job?.downtime &&
+            good(
+                `Appwrite is running. It was off for ${formatDuration(job.downtime)}`,
+            );
+        // a restore starts an Appwrite that was stopped before, a backup leaves it as it was.
+        if (wasOff && job.command === 'restore') return wasOff;
         const { install, stack } = this.#overview ?? {};
-        const isStopped = stack && !stack.running.length;
         const name = `Appwrite${install ? ` ${install.version}` : ''}`;
-        if (install && isStopped) {
+        if (install && stack && !stack.running.length) {
             return { mark: '■', text: `${name} is stopped`, color: 'warn' };
         }
-        if (job?.command === 'backup') {
-            return {
-                mark: '●',
-                text: job.downtime
-                    ? `Appwrite is running. It was off for ${formatDuration(job.downtime)}`
-                    : 'Appwrite keeps running',
-                color: 'good',
-            };
-        }
-        if (job?.command === 'restore') {
-            return job.downtime
-                ? {
-                      mark: '●',
-                      text: `Appwrite is running. It was off for ${formatDuration(job.downtime)}`,
-                      color: 'good',
-                  }
-                : {
-                      mark: '●',
-                      text: 'Nothing is changed yet',
-                      color: 'good',
-                  };
-        }
+        if (wasOff) return wasOff;
+        if (job?.command === 'backup') return good('Appwrite keeps running');
+        if (job?.command === 'restore') return good('Nothing is changed yet');
         return install
-            ? { mark: '●', text: `${name} is running`, color: 'good' }
+            ? good(`${name} is running`)
             : { mark: '●', text: 'Nothing is changed yet', color: 'muted' };
     };
 }

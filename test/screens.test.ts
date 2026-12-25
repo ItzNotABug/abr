@@ -59,7 +59,6 @@ const install: Install = {
             container: engine.id,
             mountPoint: engine.dataDir,
         })),
-    services: [],
     volumes: [...volumes.keys()],
     skipped: [],
     files: [],
@@ -92,7 +91,6 @@ const plan: RestorePlan = {
             usedBy: [],
         })),
         folder: true,
-        services: [],
         filesNotInBackup: ['extra.yml', 'clickhouse-config.xml'],
         keepsBuilds: false,
         problem: null,
@@ -100,13 +98,10 @@ const plan: RestorePlan = {
     },
     folder: {
         databases: [],
-        services: [],
         images: ['one'],
         moved: ['data'],
         formerDir: '/root/appwrite',
     },
-    otherServices:
-        'Unlike before, Appwrite also starts one, two, three and doesn’t start four, five, six.',
 };
 
 const windows = [

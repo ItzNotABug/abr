@@ -24,31 +24,26 @@ const minute = 60_000;
 const hour = 60 * minute;
 const day = 24 * hour;
 
+/** A time in its largest unit, e.g. `3 hours`. */
+function inWords(ms: number): string {
+    if (ms < hour) return plural(Math.floor(ms / minute), 'minute');
+    if (ms < day) return plural(Math.floor(ms / hour), 'hour');
+    return plural(Math.floor(ms / day), 'day');
+}
+
 /** How long ago, in words, e.g. `3 hours ago`. */
 export function ago(date: Date): string {
     const passed = Date.now() - date.getTime();
-    if (passed < minute) return 'just now';
-    if (passed < hour)
-        return `${plural(Math.floor(passed / minute), 'minute')} ago`;
-    if (passed < day) return `${plural(Math.floor(passed / hour), 'hour')} ago`;
-    return `${plural(Math.floor(passed / day), 'day')} ago`;
+    return passed < minute ? 'just now' : `${inWords(passed)} ago`;
 }
 
 /** How much time lies between a backup & now, e.g. `1 day 9 hours`. */
 export function timeSince(date: Date): string {
     const passed = Math.max(minute, Date.now() - date.getTime());
-    const parts =
-        passed < hour
-            ? [plural(Math.floor(passed / minute), 'minute')]
-            : passed < day
-              ? [plural(Math.floor(passed / hour), 'hour')]
-              : [
-                    plural(Math.floor(passed / day), 'day'),
-                    ...(passed < 7 * day && passed % day >= hour
-                        ? [plural(Math.floor((passed % day) / hour), 'hour')]
-                        : []),
-                ];
-    return parts.join(' ');
+    const hours = passed % day;
+    // the hours matter in the first week.
+    const isExact = passed > day && passed < 7 * day && hours >= hour;
+    return inWords(passed) + (isExact ? ` ${inWords(hours)}` : '');
 }
 
 /** A volume's name for people, e.g. `Uploads` for `appwrite_appwrite-uploads`. */
@@ -150,7 +145,7 @@ export const unsure =
 export function removalFacts(
     plan: RestorePlan,
 ): [label: string, value: string][] {
-    const { contents, removal, current, otherServices } = plan;
+    const { contents, removal, current } = plan;
     const facts: [string, string][] = [['Server', describeTarget(plan)]];
     if (removal.isUnsure) facts.push(['Check', unsure]);
     if (removal.problem) facts.push(['Problem', removal.problem]);
@@ -167,7 +162,6 @@ export function removalFacts(
         facts.push(['', `${lost}, for good. The backup doesn’t have it`]);
     }
     facts.push(...keptFacts(plan));
-    if (otherServices) facts.push(['Services', otherServices]);
     for (const missing of missingFacts(plan)) facts.push(['Missing', missing]);
     facts.push([
         'Restored',

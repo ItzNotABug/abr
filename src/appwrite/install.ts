@@ -15,8 +15,6 @@ export interface Setup {
     project: string;
     /** From the main service's image, e.g. `2.8.1`. */
     version: string;
-    /** The services Compose starts, without those of other profiles. */
-    services: string[];
     /** Volumes to back up. */
     volumes: string[];
     /** Volumes left out on purpose, see {@link skippedVolumes}. */
@@ -105,7 +103,6 @@ export function describeSetup(config: ComposeConfig, dir: string): Setup {
             .map(({ name }) => name)
             .filter((name) => isAppwriteVolume(name)),
         skipped: skipped.map(({ name }) => name),
-        services: Object.keys(config.services),
         files,
         notCovered: [
             ...others

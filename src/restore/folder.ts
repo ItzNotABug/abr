@@ -38,8 +38,6 @@ const newDirProject = 'abr-restore';
 export interface NewFolder {
     /** The databases that get their data from a dump. */
     databases: InstalledDatabase[];
-    /** The services that Compose will start. */
-    services: string[];
     /** Images to download first. */
     images: string[];
     /** What services mount & the backup doesn't have. It moves over from the current folder. */
@@ -136,7 +134,6 @@ export async function checkFolder(
 
     return {
         databases: findDatabases(config, dir, contents.dumps),
-        services: services.map(([name]) => name),
         images: [...images],
         // a folder brings along what's inside of it.
         moved: [...moved].filter(

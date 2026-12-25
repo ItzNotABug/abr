@@ -1,8 +1,27 @@
 import { passphraseProblem } from '../../../commands/context';
 import { tasks } from '../../text';
+import type { PassphrasePurpose } from '../../ui';
 import { below } from '../canvas';
 import { drawNote } from '../panels';
 import { drawBeside, type Screen, type Status } from '../window';
+
+const texts = {
+    encrypt: {
+        task: tasks.backup,
+        why: 'It locks the backup. Without it nobody can open the file, not even you, so keep it somewhere else than on this server.',
+        action: 'back up',
+    },
+    schedule: {
+        task: tasks.schedule,
+        why: 'ABR saves it for cron, and only root can read it. Keep a copy on another computer: without it nobody can open the backups.',
+        action: 'save',
+    },
+    open: {
+        task: tasks.restore,
+        why: 'Type the passphrase it was made with. ABR then checks the whole file before anything changes.',
+        action: 'check the backup',
+    },
+};
 
 /**
  * Asks for a passphrase, for a new backup twice: a typo would make it useless.
@@ -10,14 +29,15 @@ import { drawBeside, type Screen, type Status } from '../window';
  * @param behind the question before, which stays on the left.
  */
 export function passphraseScreen(
-    purpose: 'encrypt' | 'open',
+    purpose: PassphrasePurpose,
     problem: string | undefined,
     behind: Screen | null,
     status: () => Status,
     onDone: (passphrase: string) => void,
     onBack: () => void,
 ): Screen {
-    const isNew = purpose === 'encrypt';
+    const isNew = purpose !== 'open';
+    const { task, why, action } = texts[purpose];
     const labels = isNew ? ['Passphrase', 'Once more'] : ['Passphrase'];
     const values = labels.map(() => '');
     let current = 0;
@@ -39,7 +59,7 @@ export function passphraseScreen(
     };
 
     return {
-        title: isNew ? tasks.backup : tasks.restore,
+        title: task,
         status,
         draw(canvas, body) {
             const rect = drawBeside(canvas, body, behind);
@@ -47,13 +67,7 @@ export function passphraseScreen(
                 { ...rect, height: 14 },
                 isNew ? 'Choose a passphrase' : 'This backup is encrypted',
             );
-            let y = canvas.paragraph(
-                inner,
-                isNew
-                    ? 'It locks the backup. Without it nobody can open the file, not even you, so keep it somewhere else than on this server.'
-                    : 'Type the passphrase it was made with. ABR then checks the whole file before anything changes.',
-                { color: 'soft' },
-            );
+            let y = canvas.paragraph(inner, why, { color: 'soft' });
             y++;
             labels.forEach((label, i) => {
                 const isCurrent = i === current;
@@ -93,12 +107,7 @@ export function passphraseScreen(
         hints: () => [
             {
                 key: 'Enter',
-                action:
-                    isNew && current === 0
-                        ? 'next'
-                        : isNew
-                          ? 'back up'
-                          : 'check the backup',
+                action: isNew && current === 0 ? 'next' : action,
             },
             { key: 'Ctrl+U', action: 'clear' },
             { key: 'Esc', action: 'back' },

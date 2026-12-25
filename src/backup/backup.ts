@@ -29,6 +29,8 @@ export interface BackupOptions {
     type: BackupType;
     /** Encrypts the backup, if any. */
     passphrase: string | null;
+    /** Marks it, so that a later one may delete it. */
+    scheduled: boolean;
     interrupt: Interrupt;
     progress: Progress;
 }
@@ -47,6 +49,7 @@ export async function createBackup({
     measure,
     type,
     passphrase,
+    scheduled,
     interrupt,
     progress,
 }: BackupOptions): Promise<BackupResult> {
@@ -175,6 +178,7 @@ export async function createBackup({
             duration: Date.now() - startedAt,
             downtime,
             writing,
+            scheduled,
         });
     } catch (error) {
         progress.warn(

@@ -12,6 +12,7 @@ import { drawWarnings } from './progress';
 
 const failures = {
     backup: 'The backup failed',
+    schedule: 'The schedule isn’t saved',
     restore: 'The restore failed',
     share: 'Sharing failed',
 };

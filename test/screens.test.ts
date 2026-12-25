@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { createTestRenderer } from '@opentui/core/testing';
 import type { Install } from '../src/appwrite/install';
 import type { BackupFile } from '../src/archive/library';
+import { suggested } from '../src/backup/schedule';
 import { engines } from '../src/databases';
 import { AbrError } from '../src/errors';
 import { Interrupt } from '../src/interrupt';
@@ -71,6 +72,14 @@ const overview: Overview = {
     stack: { running: ['appwrite'], notRunning: ['worker'], uptime: '2 days' },
     measure: { sizes: volumes, leftOut: [], docker: disk, folder: disk },
     backups,
+    schedule: {
+        daily: '03:00',
+        type: 'hot',
+        encrypt: true,
+        keep: 7,
+        folder: process.cwd(),
+        state: 'missing',
+    },
 };
 
 /** The worst case: everything that can be said is said. */
@@ -145,9 +154,11 @@ const scenes: Record<string, (session: Session) => void> = {
     'start on restore': ({ ui, keys }) => {
         ask(ui.chooseCommand(overview));
         keys.pressArrow('down');
+        keys.pressArrow('down');
     },
     'start on share': ({ ui, keys }) => {
         ask(ui.chooseCommand(overview));
+        keys.pressArrow('down');
         keys.pressArrow('down');
         keys.pressArrow('down');
     },
@@ -161,6 +172,25 @@ const scenes: Record<string, (session: Session) => void> = {
                 backups: [],
             }),
         ),
+    'start on the daily backup': ({ ui, keys }) => {
+        ask(ui.chooseCommand(overview));
+        keys.pressArrow('down');
+    },
+    schedule: ({ ui }) =>
+        ask(ui.chooseSchedule({ ...suggested, keep: 30 }, overview)),
+    'the first schedule': ({ ui }) =>
+        ask(
+            ui.chooseSchedule(suggested, {
+                ...overview,
+                measure: null,
+                backups: [],
+                schedule: null,
+            }),
+        ),
+    'passphrase of a schedule': ({ ui }) => {
+        ask(ui.chooseSchedule(suggested, overview));
+        ask(ui.askPassphrase('schedule', 'The two aren’t the same.'));
+    },
     type: ({ ui }) => ask(ui.chooseBackup({}, overview)),
     'type with folders that no backup has': ({ ui }) =>
         ask(

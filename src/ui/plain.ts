@@ -8,7 +8,13 @@ import { curlCommand, linkTo, shareUser } from '../share/link';
 import type { Download } from '../share/server';
 import type { Share } from '../share/share';
 import { removalFacts } from './text';
-import type { BackupChoice, CommandName, Report, Ui } from './ui';
+import type {
+    BackupChoice,
+    CommandName,
+    PassphrasePurpose,
+    Report,
+    Ui,
+} from './ui';
 
 /** Lines of text for scripts, cron & pipes. Nobody can answer, so every question names the option that does. */
 export class PlainUi implements Ui {
@@ -22,7 +28,7 @@ export class PlainUi implements Ui {
 
     async chooseCommand(): Promise<never> {
         throw new UsageError(
-            'Say what to do: abr backup, abr restore or abr share.',
+            'Say what to do: abr backup, abr schedule, abr restore or abr share.',
         );
     }
 
@@ -44,8 +50,15 @@ export class PlainUi implements Ui {
         return { type, encrypt: encrypt ?? false };
     }
 
+    async chooseSchedule(): Promise<never> {
+        throw new UsageError(
+            'Without a terminal, ABR can’t ask when to back up.',
+            'Add --daily with a time, e.g. --daily 03:00, or --off.',
+        );
+    }
+
     async askPassphrase(
-        _purpose: 'encrypt' | 'open',
+        _purpose: PassphrasePurpose,
         problem?: string,
     ): Promise<never> {
         throw new UsageError(
@@ -64,7 +77,7 @@ export class PlainUi implements Ui {
     async confirmSpace({ need, free }: Shortage): Promise<never> {
         throw new UsageError(
             `The backup may need ${formatSize(need)}, but only ${formatSize(free)} are free.`,
-            'Free some space, or add --yes to try it anyway. Compressed, it may still fit.',
+            'Free some space. Or run "abr backup --yes": compressed, it may still fit.',
         );
     }
 
@@ -81,9 +94,7 @@ export class PlainUi implements Ui {
         // a restore begins twice: with the check, & after the question.
         if (command === this.#command) return;
         this.#command = command;
-        print(
-            { backup: 'Backup', restore: 'Restore', share: 'Share' }[command],
-        );
+        print(command.charAt(0).toUpperCase() + command.slice(1));
     }
 
     plan(steps: string[]): void {

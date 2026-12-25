@@ -1,16 +1,24 @@
 import { backupsDir } from '../../../archive/library';
 import { estimateBackup, roomForBackups } from '../../../backup/estimate';
+import {
+    cronFile,
+    logFile,
+    runTimes,
+    suggested,
+    type Schedule,
+} from '../../../backup/schedule';
 import { checkSpace } from '../../../backup/space';
 import { backupTypes } from '../../../backup/types';
 import { sum } from '../../../backup/backup';
 import { formatDuration, formatShortTime, formatSize } from '../../../format';
-import { ago, plural, shareable, timeSince } from '../../text';
+import { ago, plural, shareable, timeSince, until } from '../../text';
 import type { CommandName, Overview } from '../../ui';
 import { columns, length, type Canvas, type Rect } from '../canvas';
 import { Choice, hasItems } from '../choice';
 import {
     drawBackups,
     drawContents,
+    drawDisk,
     drawFacts,
     drawHistory,
     drawHistoryAxis,
@@ -21,6 +29,7 @@ import {
     type Option,
 } from '../panels';
 import { serverName, type Screen } from '../window';
+import { drawDay, drawKept } from './schedule';
 
 interface CommandOption extends Option {
     command: CommandName;
@@ -72,6 +81,7 @@ export function startScreen(
                     'What do you want to do?',
                 ),
                 choice,
+                { gap: size === 'large' ? 1 : 0 },
             );
             drawBackupsPanel(canvas, { ...left, ...lower }, overview);
             drawPreview[choice.selected.command](
@@ -104,12 +114,19 @@ export function startScreen(
 function commandOptions({
     install,
     backups,
+    schedule,
 }: Overview): [CommandOption, ...CommandOption[]] {
     const backup: CommandOption = {
         command: 'backup',
         label: 'Back up',
         detail: 'Save everything to a file',
         key: 'B',
+    };
+    const daily: CommandOption = {
+        command: 'schedule',
+        label: 'Daily backup',
+        detail: schedule ? describeSchedule(schedule) : 'Off. Set it up once',
+        key: 'D',
     };
     const others: [CommandOption, CommandOption] = [
         {
@@ -127,11 +144,23 @@ function commandOptions({
             key: 'S',
         },
     ];
-    return install ? [backup, ...others] : others;
+    return install ? [backup, daily, ...others] : others;
+}
+
+function describeSchedule({ state, daily, folder }: Schedule): string {
+    const states = {
+        waiting: `At ${daily}, ${until(runTimes(daily).next)}`,
+        running: `At ${daily}, running now`,
+        worked: `At ${daily}, the last one worked`,
+        missing: `! At ${daily}, the last one is missing`,
+        elsewhere: `Belongs to ${folder}`,
+        edited: `! ${cronFile} was edited`,
+    };
+    return states[state];
 }
 
 /** Whether there's a backup to fall back on, the reason people open ABR. */
-function safety({ install, problem, backups, measure }: Overview): {
+function safety({ install, problem, backups, measure, schedule }: Overview): {
     text: string;
     isFine: boolean;
 } {
@@ -144,6 +173,12 @@ function safety({ install, problem, backups, measure }: Overview): {
                   isFine: true,
               };
     }
+    if (schedule?.state === 'missing') {
+        return {
+            text: `! No backup at ${schedule.daily}, see ${logFile}`,
+            isFine: false,
+        };
+    }
     if (!last) return { text: '! No backup yet', isFine: false };
     const [hot] = backupTypes;
     if (hot && measure && checkSpace(measure, install.databases, hot)) {
@@ -153,8 +188,12 @@ function safety({ install, problem, backups, measure }: Overview): {
         };
     }
     const isOld = Date.now() - last.getTime() > week;
+    const next =
+        schedule && !['elsewhere', 'edited'].includes(schedule.state)
+            ? `, the next ${until(runTimes(schedule.daily).next)}`
+            : '';
     return {
-        text: `${isOld ? '! ' : ''}Last backup ${ago(last)}`,
+        text: `${isOld ? '! ' : ''}Last backup ${ago(last)}${next}`,
         isFine: !isOld,
     };
 }
@@ -246,7 +285,8 @@ function drawShortHeader(canvas: Canvas, overview: Overview): void {
         : x;
     canvas.text(start, 0, text, { on, max: end - start });
     const state = safety(overview);
-    const room = describeRoom(overview);
+    // a problem needs the whole row.
+    const room = state.isFine ? describeRoom(overview) : '';
     canvas.text(1, 2, state.text, {
         bold: true,
         color: state.isFine ? 'text' : 'warn',
@@ -368,32 +408,32 @@ const drawPreview: Record<CommandName, Preview> = {
         const row = drawFacts(canvas, inner, facts);
         if (!measure) return;
         const shortage = hot && checkSpace(measure, databases, hot);
-        const { free, size: all } = measure.folder;
-        const y = isSmall ? row : row + 1;
-        const width = Math.min(inner.width - 12, isLarge ? 60 : 40);
-        const height = isLarge ? 2 : 1;
-        canvas.text(inner.x, y, 'Disk', { color: 'muted' });
-        const used = Math.floor(((all - free) / all) * width);
-        // what the backup adds, at least a cell so that it shows.
-        const added = size ? Math.max(1, Math.round((size / all) * width)) : 0;
-        for (let row = y; row < y + height; row++) {
-            canvas.bar(
-                inner.x + 12,
-                row,
-                width,
-                (used + added) / width,
-                shortage ? 'warnArea' : 'accentArea',
-            );
-            canvas.bar(inner.x + 12, row, used, 1, 'other');
-        }
-        canvas.text(
-            inner.x + 12,
-            y + height,
-            size
-                ? `${isSmall ? '' : `${formatSize(free)} free, `}${formatSize(Math.max(0, free - size))} ${isSmall ? 'free ' : ''}after it`
-                : `${formatSize(free)} free`,
-            { color: shortage ? 'warn' : 'soft' },
+        const { free } = measure.folder;
+        drawDisk(
+            canvas,
+            { ...inner, y: isSmall ? row : row + 1 },
+            measure.folder,
+            {
+                added: size ?? 0,
+                isTight: Boolean(shortage),
+                text: size
+                    ? `${isSmall ? '' : `${formatSize(free)} free, `}${formatSize(Math.max(0, free - size))} ${isSmall ? 'free ' : ''}after it`
+                    : `${formatSize(free)} free`,
+            },
         );
+    },
+
+    schedule(canvas, upper, lower, overview) {
+        if (overview.schedule?.state === 'edited') {
+            const text = `Someone edited ${cronFile}, so ABR can’t tell when the next one runs.`;
+            canvas.paragraph(canvas.panel(upper, 'Every day'), text, {
+                color: 'soft',
+            });
+            return;
+        }
+        const plan = overview.schedule ?? suggested;
+        drawDay(canvas, upper, plan, overview);
+        drawKept(canvas, lower, plan, overview);
     },
 
     restore(canvas, upper, lower, { install, backups }) {

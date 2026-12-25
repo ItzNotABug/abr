@@ -1,5 +1,6 @@
 import type { BackupFile } from '../../archive/library';
 import { sum } from '../../backup/backup';
+import type { Disk } from '../../docker/disk';
 import { formatShortTime, formatSize } from '../../format';
 import { ago, volumeLabel } from '../text';
 import {
@@ -59,6 +60,8 @@ export interface Option {
     key?: string;
     /** What scripts call it. */
     id?: string;
+    /** What it's set to, ←→ change it. */
+    value?: string;
 }
 
 /** Options with a line of explanation each. Returns the row after them. */
@@ -82,6 +85,13 @@ export function drawOptions<T extends Option>(
             canvas.textRight(x + width - 1, row, option.id, {
                 on,
                 color: 'muted',
+            });
+        }
+        if (option.value) {
+            const value = isSelected ? `‹ ${option.value} ›` : option.value;
+            canvas.textRight(x + width - (isSelected ? 1 : 3), row, value, {
+                on,
+                bold: isSelected,
             });
         }
         if (option.key) drawKey(canvas, x + width - 4, row, option.key);
@@ -276,6 +286,36 @@ export function drawVolumes(
             'other',
         );
     }
+}
+
+/** How full the disk is, & what's added to it. */
+export function drawDisk(
+    canvas: Canvas,
+    { x, y, width }: Area,
+    { free, size }: Disk,
+    { added, isTight, text }: { added: number; isTight: boolean; text: string },
+): void {
+    const isLarge = canvas.size === 'large';
+    const height = isLarge ? 2 : 1;
+    const bar = Math.min(width - labelWidth, isLarge ? 60 : 40);
+    canvas.text(x, y, 'Disk', { color: 'muted' });
+    const used = Math.floor(((size - free) / size) * bar);
+    // at least a cell, so that it shows.
+    const more = added ? Math.max(1, Math.round((added / size) * bar)) : 0;
+    for (let row = y; row < y + height; row++) {
+        canvas.bar(
+            x + labelWidth,
+            row,
+            bar,
+            (used + more) / bar,
+            isTight ? 'warnArea' : 'accentArea',
+        );
+        canvas.bar(x + labelWidth, row, used, 1, 'other');
+    }
+    canvas.text(x + labelWidth, y + height, text, {
+        color: isTight ? 'warn' : 'soft',
+        max: width - labelWidth,
+    });
 }
 
 /** What a backup holds: a map, or a list in windows too small for one. */

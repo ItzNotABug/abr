@@ -1,5 +1,6 @@
 import type { Setup } from '../../appwrite/install';
 import type { BackupFile } from '../../archive/library';
+import type { DailyBackup } from '../../backup/schedule';
 import type { Shortage } from '../../docker/disk';
 import { Interrupted } from '../../errors';
 import { formatDuration } from '../../format';
@@ -15,6 +16,7 @@ import {
     type CommandName,
     type ErrorOptions,
     type Overview,
+    type PassphrasePurpose,
     type Report,
     type Ui,
 } from '../ui';
@@ -24,6 +26,7 @@ import { filesScreen } from './screens/files';
 import { passphraseScreen } from './screens/passphrase';
 import { progressScreen } from './screens/progress';
 import { errorScreen, reportScreen } from './screens/result';
+import { scheduleScreen } from './screens/schedule';
 import { shareScreen } from './screens/share';
 import { spaceScreen } from './screens/space';
 import { startScreen } from './screens/start';
@@ -97,8 +100,25 @@ export class TerminalUi implements Ui {
         return this.#ask(create);
     }
 
+    chooseSchedule(
+        wanted: DailyBackup,
+        overview: Overview,
+    ): Promise<DailyBackup | 'off'> {
+        this.#overview = overview;
+        return this.#ask(
+            (done, cancel) =>
+                (this.#behind = scheduleScreen(
+                    wanted,
+                    overview,
+                    this.#status,
+                    done,
+                    cancel,
+                )),
+        );
+    }
+
     askPassphrase(
-        purpose: 'encrypt' | 'open',
+        purpose: PassphrasePurpose,
         problem?: string,
     ): Promise<string> {
         return this.#ask((done, cancel) =>

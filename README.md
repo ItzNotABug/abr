@@ -37,12 +37,13 @@ parent_directory <= run abr here
 └── backups
 ```
 
-| Command       | What it does                                                         |
-|---------------|----------------------------------------------------------------------|
-| `abr`         | Shows what's installed, your backups, and what you can do.           |
-| `abr backup`  | Creates a backup. You pick the type and whether it's encrypted.      |
-| `abr restore` | Replaces the current install with a backup.                          |
-| `abr share`   | Shares an encrypted backup through a temporary link.                 |
+| Command        | What it does                                                         |
+|----------------|----------------------------------------------------------------------|
+| `abr`          | Shows what's installed, your backups, and what you can do.           |
+| `abr backup`   | Creates a backup. You pick the type and whether it's encrypted.      |
+| `abr schedule` | Makes a backup every day, and deletes old ones.                      |
+| `abr restore`  | Replaces the current install with a backup.                          |
+| `abr share`    | Shares an encrypted backup through a temporary link.                 |
 
 Every question has an option for scripts, see `abr --help`. ABR exits with 0 only if everything worked.
 
@@ -66,21 +67,18 @@ What's in a backup:
 
 ## Scheduled Backups
 
-Put the passphrase into a file that only root can read:
+`abr schedule` makes a backup every day. It asks when, which type, and how many to keep. Or say it right away:
 
 ```shell
-sudo sh -c 'umask 077; cat > /root/.abr-passphrase' # type it, then press Enter and Ctrl+D
+abr schedule --daily 03:00 --type hot --encrypt --keep 7 # asks for the passphrase only
+abr schedule --off
 ```
 
-Then add this with `sudo crontab -e`, with your own folder in place of `/root`. It makes a backup every night at 3:
+It needs root and `cron`, and one server can have one schedule. `abr` shows when the next backup is due and whether the
+last one worked. The log is `/var/log/abr.log`.
 
-```cron
-PATH=/root/.bun/bin:/usr/local/bin:/usr/bin:/bin
-0 3 * * * cd /root && ABR_GPG_PASSPHRASE="$(cat /root/.abr-passphrase)" abr backup --type hot --encrypt >> /var/log/abr.log 2>&1
-```
-
-ABR never deletes old backups, so remove those you don't need. Keep a copy of the passphrase and of some backups on another
-computer.
+Only scheduled backups get deleted, the oldest ones first, and only after a new one worked. The passphrase is saved in
+`/etc/abr-passphrase` for root. Keep a copy of it and of some backups on another computer.
 
 ## Restoring
 

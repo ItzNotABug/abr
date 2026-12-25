@@ -1,11 +1,12 @@
 import { readInstall, type Install } from '../appwrite/install';
-import { listPartials } from '../archive/library';
+import { deleteOldScheduled, listPartials } from '../archive/library';
 import { createBackup, type BackupResult } from '../backup/backup';
 import { checkSpace } from '../backup/space';
 import { backupTypes, type BackupType } from '../backup/types';
 import { requireDocker } from '../docker/docker';
 import { acquireLock } from '../docker/lock';
 import { leftoverVolumes } from '../docker/temporary';
+import { describe } from '../errors';
 import { formatDuration, formatSize } from '../format';
 import { Cancelled, type Overview, type Report, type Ui } from '../ui/ui';
 import { passphraseVariable, type Context } from './context';
@@ -17,6 +18,8 @@ export interface BackupCommand {
     encrypt?: boolean;
     /** Goes ahead even if the disk may be too small. */
     yes?: boolean;
+    /** Marks it as scheduled, & deletes the oldest of those beyond this number. */
+    keep?: number;
 }
 
 /** `abr backup`: asks for what the options leave open, then makes the backup. */
@@ -61,10 +64,17 @@ export async function backup(
         measure: measured,
         type,
         passphrase,
+        scheduled: options.keep !== undefined,
         interrupt,
         progress: ui,
     });
-    return report(result, install, Date.now() - startedAt);
+    const done = report(result, install, Date.now() - startedAt);
+    // only once the new one is fine, also if the disk is too small for both.
+    if (options.keep && !done.failed) {
+        const old = deleteOld(options.keep, result, ui);
+        if (old.length) done.facts.push(['Deleted', old.join(', ')]);
+    }
+    return done;
 }
 
 /** Tells about what killed runs left behind. Not removed, as nobody knows whether it's still needed. */
@@ -80,6 +90,17 @@ async function warnLeftovers(ui: Ui): Promise<void> {
         ui.warn(
             `An interrupted backup left unfinished files in backups/. Delete them: ${partials.join(', ')}.`,
         );
+    }
+}
+
+function deleteOld(keep: number, { file }: BackupResult, ui: Ui): string[] {
+    try {
+        return deleteOldScheduled(keep, file);
+    } catch (error) {
+        ui.warn(
+            `An old backup could not be deleted: ${describe(error).message}`,
+        );
+        return [];
     }
 }
 

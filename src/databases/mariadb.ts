@@ -49,7 +49,7 @@ export class MariaDB extends DatabaseEngine {
   rm -rf /snapshot/${this.dump}
   mkdir /snapshot/${this.dump}
   # exits with an error if anything can't be read.
-  mariadb-dump --host=127.0.0.1 --port=3306 --user=root --default-character-set=utf8mb4 --all-databases --single-transaction --skip-lock-tables --quick --hex-blob --routines --triggers --events --flush-privileges 2>/tmp/error | perl -e "$1" /snapshot/${this.dump}
+  mariadb-dump --host=127.0.0.1 --port=3306 --user=root --default-character-set=utf8mb4 --all-databases --single-transaction --skip-lock-tables --quick --no-autocommit --hex-blob --routines --triggers --events --flush-privileges 2>/tmp/error | perl -e "$1" /snapshot/${this.dump}
 }
 # fails if a table is changed or deleted before it's dumped, so all of it again: only one transaction is one moment.
 dump "$1" || dump "$1" || dump "$1" || { cat /tmp/error >&2; exit 1; }

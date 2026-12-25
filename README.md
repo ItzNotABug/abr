@@ -17,7 +17,7 @@ Works with Appwrite 1.8 and later, on MariaDB, MongoDB or PostgreSQL, with or wi
 
 ## Installation
 
-You'll need Docker with Compose, on 64-bit Linux or a Mac with Apple silicon. This README is for the beta:
+You'll need Docker with Compose, on 64-bit Linux (not Alpine) or a Mac with Apple silicon. This README is for the beta:
 
 ```shell
 npm install -g @itznotabug/abr@beta

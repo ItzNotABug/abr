@@ -40,6 +40,15 @@ export interface Report {
     notes: string[];
     /** A command to go on with, & what it's for. */
     command?: { purpose: string; line: string };
+    /** The backup that was made. */
+    saved?: BackupFile;
+}
+
+export interface ErrorOptions {
+    /** What comes after it, if ABR doesn't end. */
+    next?: string;
+    /** Whether doing it again right away makes sense. */
+    canRetry?: boolean;
 }
 
 /**
@@ -69,16 +78,29 @@ export interface Ui extends Progress {
     ): Promise<BackupFile>;
     /** Whether to go ahead with a backup that may not fit. */
     confirmSpace(shortage: Shortage): Promise<boolean>;
-    /** Whether to replace what's here, or to back it up first. */
-    confirmRestore(plan: RestorePlan): Promise<'restore' | 'backup'>;
+    /**
+     * Whether to replace what's here, or to back it up first.
+     *
+     * @param saved the backup that was just made of it, `null` if there's none.
+     */
+    confirmRestore(
+        plan: RestorePlan,
+        saved: BackupFile | null,
+    ): Promise<'restore' | 'backup'>;
 
-    /** A command starts to work, its steps follow. */
-    begin(command: CommandName): void;
+    /**
+     * A command starts to work, its steps follow.
+     *
+     * @param expected the volumes with their sizes, if they're known already.
+     */
+    begin(command: CommandName, expected?: Map<string, number>): void;
     showShare(share: Share): void;
     downloadChanged(download: Download): void;
 
-    showReport(report: Report): Promise<void>;
-    showError(error: unknown): Promise<void>;
+    /** @param next what comes after it, if ABR doesn't end. */
+    showReport(report: Report, next?: string): Promise<void>;
+    /** @returns whether to do it again. */
+    showError(error: unknown, options?: ErrorOptions): Promise<boolean>;
     /** Gives the terminal back. Must work at any moment, also twice. */
     close(): void;
 }

@@ -3,11 +3,12 @@ import { estimateBackup, type Estimate } from '../../../backup/estimate';
 import { checkSpace } from '../../../backup/space';
 import { backupTypes, type BackupType } from '../../../backup/types';
 import { formatDuration, formatSize } from '../../../format';
+import { tasks } from '../../text';
 import type { BackupChoice, Overview } from '../../ui';
-import type { Canvas, Rect } from '../canvas';
+import { columns, type Canvas, type Rect } from '../canvas';
 import { Choice, hasItems } from '../choice';
 import { drawFacts, drawNote, drawOptions, type Option } from '../panels';
-import type { Screen, Status } from '../window';
+import { drawKey, type Screen, type Status } from '../window';
 
 interface TypeOption extends Option {
     type: BackupType;
@@ -26,7 +27,7 @@ export function typeScreen(
         label: type.name,
         detail: type.downtime,
         // what scripts call it.
-        right: type.id,
+        id: type.id,
     }));
     if (!hasItems(options)) throw new Error('There are no backup types.');
     const choice = new Choice<TypeOption>(
@@ -37,19 +38,21 @@ export function typeScreen(
     const hasPassphrase = Boolean(process.env.ABR_GPG_PASSPHRASE);
 
     return {
-        title: 'Back up',
+        title: tasks.backup,
         status,
-        draw(canvas, { x, y, width, height }) {
+        draw(canvas, body) {
             const isSmall = canvas.size === 'small';
-            const left = isSmall ? 38 : Math.floor(width * 0.41);
+            const [left, right] = columns(canvas, body);
             const upper = isSmall ? 10 : 15;
-            // as tall as their texts, a tall window doesn't stretch them.
-            const lower = Math.min(height - upper, 12);
-            const right = { x: x + left + 1, width: width - left - 1 };
+            const lower = {
+                y: body.y + upper,
+                // as tall as their texts, a tall window doesn't stretch them.
+                height: Math.min(body.height - upper, 12),
+            };
             drawOptions(
                 canvas,
                 canvas.panel(
-                    { x, y, width: left, height: upper },
+                    { ...left, height: upper },
                     'What may happen to Appwrite?',
                 ),
                 choice,
@@ -57,21 +60,15 @@ export function typeScreen(
             );
             drawTimes(
                 canvas,
-                { ...right, y, height: upper },
+                { ...right, height: upper },
                 overview,
                 choice.selected.type,
             );
-            drawThisBackup(
-                canvas,
-                { x, y: y + upper, width: left, height: lower },
-                overview,
-                { type: choice.selected.type, encrypt },
-            );
-            drawBenefits(
-                canvas,
-                { ...right, y: y + upper, height: lower },
-                choice.selected.type,
-            );
+            drawThisBackup(canvas, { ...left, ...lower }, overview, {
+                type: choice.selected.type,
+                encrypt,
+            });
+            drawBenefits(canvas, { ...right, ...lower }, choice.selected.type);
         },
         hints: () => [
             { key: '↑↓', action: 'choose' },
@@ -195,7 +192,7 @@ function drawThisBackup(
             color: encrypt ? 'soft' : 'warn',
         },
     ]);
-    canvas.textRight(inner.x + inner.width, row - 1, 'E', { color: 'muted' });
+    drawKey(canvas, inner.x + inner.width - 3, row - 1, 'E');
     canvas.paragraph(
         { ...inner, y: row + 1 },
         encrypt

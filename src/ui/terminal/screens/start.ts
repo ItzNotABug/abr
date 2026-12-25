@@ -1,3 +1,4 @@
+import { backupsDir } from '../../../archive/library';
 import { estimateBackup, roomForBackups } from '../../../backup/estimate';
 import { checkSpace } from '../../../backup/space';
 import { backupTypes } from '../../../backup/types';
@@ -5,7 +6,7 @@ import { sum } from '../../../backup/backup';
 import { formatDuration, formatShortTime, formatSize } from '../../../format';
 import { ago, plural, shareable, timeSince } from '../../text';
 import type { CommandName, Overview } from '../../ui';
-import type { Canvas, Rect } from '../canvas';
+import { columns, length, type Canvas, type Rect } from '../canvas';
 import { Choice, hasItems } from '../choice';
 import {
     drawBackups,
@@ -45,8 +46,12 @@ export function startScreen(
             if (size === 'small') drawShortHeader(canvas, overview);
             else drawHeader(canvas, overview);
 
-            const left = { small: 37, medium: 38, large: 52 }[size];
-            const right = Math.min(width, 160) - left - 3;
+            const [left, right] = columns(canvas, {
+                x: 1,
+                y: top,
+                width: width - 2,
+                height: height - 2 - top,
+            });
             const upper = { small: 10, medium: 12, large: 15 }[size];
             // the history or the facts, with their frame. A tall window doesn't stretch them.
             const { history, facts } = {
@@ -56,23 +61,23 @@ export function startScreen(
             }[size];
             const content =
                 Math.max(history + overview.backups.length, facts) + 3;
-            const lower = Math.min(height - 2 - top - upper, content);
-            const at = (column: number, row: number): Rect => ({
-                x: column ? left + 2 : 1,
-                y: row ? top + upper : top,
-                width: column ? right : left,
-                height: row ? lower : upper,
-            });
+            const lower = {
+                y: top + upper,
+                height: Math.min(left.height - upper, content),
+            };
             drawOptions(
                 canvas,
-                canvas.panel(at(0, 0), 'What do you want to do?'),
+                canvas.panel(
+                    { ...left, height: upper },
+                    'What do you want to do?',
+                ),
                 choice,
             );
-            drawBackupsPanel(canvas, at(0, 1), overview);
+            drawBackupsPanel(canvas, { ...left, ...lower }, overview);
             drawPreview[choice.selected.command](
                 canvas,
-                at(1, 0),
-                at(1, 1),
+                { ...right, height: upper },
+                { ...right, ...lower },
                 overview,
             );
         },
@@ -85,7 +90,7 @@ export function startScreen(
         onKey(key) {
             choice.press(key);
             const byLetter = options.find(
-                ({ right }) => right?.toLowerCase() === key.name,
+                (option) => option.key?.toLowerCase() === key.name,
             );
             if (byLetter) choice.select(byLetter);
             if (key.name === 'return' || byLetter) {
@@ -104,7 +109,7 @@ function commandOptions({
         command: 'backup',
         label: 'Back up',
         detail: 'Save everything to a file',
-        right: 'B',
+        key: 'B',
     };
     const others: [CommandOption, CommandOption] = [
         {
@@ -113,13 +118,13 @@ function commandOptions({
             detail: backups.length
                 ? `Go back to one of ${plural(backups.length, 'backup')}`
                 : 'Needs a backup in backups/',
-            right: 'R',
+            key: 'R',
         },
         {
             command: 'share',
             label: 'Share',
             detail: 'Send one through a link',
-            right: 'S',
+            key: 'S',
         },
     ];
     return install ? [backup, ...others] : others;
@@ -134,7 +139,10 @@ function safety({ install, problem, backups, measure }: Overview): {
     if (!install) {
         return problem
             ? { text: '! This Appwrite can’t be backed up', isFine: false }
-            : { text: 'There’s no Appwrite in this folder', isFine: true };
+            : {
+                  text: `There’s no Appwrite in ${process.cwd()}`,
+                  isFine: true,
+              };
     }
     if (!last) return { text: '! No backup yet', isFine: false };
     const [hot] = backupTypes;
@@ -198,8 +206,17 @@ function drawHeader(canvas: Canvas, overview: Overview): void {
     const x = 19;
     const end = canvas.width - 1;
     const { text, isFine } = safety(overview);
-    canvas.text(x, 1, text, { bold: true, color: isFine ? 'text' : 'warn' });
-    canvas.textRight(end, 1, serverName, { color: 'soft' });
+    // the usual accident is the wrong terminal tab, so where one is stands out too.
+    const folder = process.cwd();
+    const isLong = length(folder) > 40;
+    const place = Math.max(length(serverName), isLong ? 0 : length(folder));
+    canvas.text(x, 1, text, {
+        bold: true,
+        color: isFine ? 'text' : 'warn',
+        max: end - x - length(serverName) - 2,
+    });
+    canvas.textRight(end, 1, serverName, { bold: true });
+    if (!isLong) canvas.textRight(end, 2, folder, { color: 'soft' });
 
     const stack = describeStack(overview);
     const start = overview.install
@@ -207,7 +224,10 @@ function drawHeader(canvas: Canvas, overview: Overview): void {
               color: stack.isFine ? 'good' : 'warn',
           })
         : x;
-    canvas.text(start, 2, stack.text, { color: 'soft', max: end - start });
+    canvas.text(start, 2, stack.text, {
+        color: 'soft',
+        max: end - start - place - 2,
+    });
     const room = describeRoom(overview);
     canvas.text(
         x,
@@ -221,27 +241,26 @@ function drawHeader(canvas: Canvas, overview: Overview): void {
 
 function drawShortHeader(canvas: Canvas, overview: Overview): void {
     const end = canvas.width - 1;
-    canvas.fill({ x: 0, y: 0, width: canvas.width, height: 1 }, 'raised');
+    canvas.fillRow(0, 'raised');
     const on = 'raised';
     canvas.text(1, 0, 'ABR', { on, color: 'accent', bold: true });
+    const x = canvas.text(6, 0, serverName, { on, bold: true, max: 30 }) + 3;
     const { text, isFine } = describeStack(overview);
     const start = overview.install
-        ? canvas.text(6, 0, isFine ? '● ' : '! ', {
+        ? canvas.text(x, 0, isFine ? '● ' : '! ', {
               on,
               color: isFine ? 'good' : 'warn',
           })
-        : 6;
-    canvas.text(start, 0, text, {
-        on,
-        max: end - start - serverName.length - 2,
-    });
-    canvas.textRight(end, 0, serverName, { on, color: 'muted' });
+        : x;
+    canvas.text(start, 0, text, { on, max: end - start });
     const state = safety(overview);
+    const room = describeRoom(overview);
     canvas.text(1, 2, state.text, {
         bold: true,
         color: state.isFine ? 'text' : 'warn',
+        max: end - 1 - length(room) - 2,
     });
-    canvas.textRight(end, 2, describeRoom(overview), { color: 'muted' });
+    canvas.textRight(end, 2, room, { color: 'muted' });
 }
 
 function drawBackupsPanel(
@@ -249,8 +268,13 @@ function drawBackupsPanel(
     rect: Rect,
     { backups }: Overview,
 ): void {
+    const inWords = `${backups.length} in ${backupsDir()}`;
     const inner = canvas.panel(rect, 'Backups', {
-        right: String(backups.length),
+        // a long folder is left out, but not the number.
+        right:
+            length(inWords) + 16 <= rect.width
+                ? inWords
+                : String(backups.length),
     });
     if (!backups.length) {
         canvas.paragraph(inner, 'None in the backups folder yet.', {
@@ -300,7 +324,7 @@ const drawPreview: Record<CommandName, Preview> = {
             }),
             volumes,
             measure?.sizes ?? null,
-            backups[0]?.details?.volumes,
+            backups[0],
         );
 
         const inner = canvas.panel(lower, 'This backup');
@@ -446,15 +470,15 @@ const drawPreview: Record<CommandName, Preview> = {
         drawFacts(canvas, canvas.panel(lower, 'This link'), [
             {
                 label: 'Open for',
-                value: '15 minutes, or as long as --expires says',
+                value: '15 minutes',
             },
             {
                 label: 'They need',
-                value: 'the link, its password and the backup’s passphrase',
+                value: 'link, password and the backup’s passphrase',
             },
             {
                 label: 'Through',
-                value: 'a temporary Cloudflare tunnel, no port is opened',
+                value: 'Cloudflare, opens no port',
             },
         ]);
     },

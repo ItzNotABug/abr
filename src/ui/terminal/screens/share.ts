@@ -1,13 +1,17 @@
 import { encode } from 'uqr';
-import { formatCountdown, formatSize } from '../../../format';
+import { formatClock, formatSize } from '../../../format';
 import { curlCommand, linkTo, shareUser } from '../../../share/link';
 import type { Download } from '../../../share/server';
 import type { Share } from '../../../share/share';
-import { wrap, type Canvas, type Rect } from '../canvas';
+import { plural, tasks } from '../../text';
+import { below, wrap, type Canvas, type Rect } from '../canvas';
 import type { Hint, Screen, Status } from '../window';
 
 /** How long a pressed copy key answers in its own hint. */
 const answerTime = 2000;
+
+/** When the time left stands out. */
+const soon = 2 * 60 * 1000;
 
 /** The link with everything one needs to send it, & who downloads. */
 export function shareScreen(
@@ -18,7 +22,6 @@ export function shareScreen(
     const link = linkTo(file, 'page');
     // the white border is part of the code, cameras need it.
     const code = encode(link, { ecc: 'L', border: 4 });
-    const openedAt = Date.now();
     let isCodeOpen = false;
     let copied = { key: '', at: 0 };
 
@@ -30,70 +33,32 @@ export function shareScreen(
                 ? 'sent to your clipboard'
                 : action,
     });
-    const codeRows = Math.ceil(code.size / 2);
 
     return {
-        title: 'Share',
+        title: tasks.share,
         status,
         draw(canvas, body) {
-            const { x, width } = body;
             if (isCodeOpen) {
                 // alone, in the whole window but the keys.
-                canvas.fill(
-                    { x: 0, y: 0, width: canvas.width, height: canvas.height },
-                    'base',
-                );
-                canvas.qrCode(
-                    Math.floor((canvas.width - code.size) / 2),
-                    0,
-                    code.data,
-                );
+                canvas.clear();
+                const x = Math.floor((canvas.width - code.size) / 2);
+                const rows = Math.ceil(code.size / 2);
+                const room = canvas.height - 1 - rows;
+                canvas.qrCode(x, Math.max(0, Math.floor(room / 2)), code.data);
                 return;
             }
+            const last = body.y + body.height - 1;
+            canvas.text(body.x, last, 'SHA-256', { color: 'muted' });
+            canvas.text(body.x + 9, last, file.sha256, { color: 'soft' });
 
-            // without a frame, so that it can be selected.
-            const lines = wrap(link, width);
-            lines.forEach((line, i) =>
-                canvas.text(x, body.y + i, line, { bold: true }),
+            const y = drawAccess(canvas, body, file, link);
+            const rest = below(body, y);
+            // as tall as its content, but it may grow a bit.
+            const height = Math.min(
+                rest.height - 1,
+                Math.max(6, downloads.length + 3),
             );
-            const top = body.y + lines.length + 1;
-            const bottom = body.y + body.height - 1;
-            canvas.text(x, bottom, 'SHA-256', { color: 'muted' });
-            canvas.text(x + 9, bottom, file.sha256, { color: 'soft' });
-
-            const isTall =
-                canvas.size === 'large' && bottom - top - codeRows >= 8;
-            const hasCode = canvas.size !== 'small' && codeRows <= bottom - top;
-            // framed like everything else, if there's room for it.
-            const frame = isTall ? 1 : 0;
-            if (isTall) {
-                canvas.panel(
-                    { x, y: top, width: code.size + 2, height: codeRows + 2 },
-                    'The link as a code',
-                );
-            }
-            if (hasCode) canvas.qrCode(x + frame, top + frame, code.data);
-            const left = hasCode ? code.size + 2 + frame : 0;
-            const right = { x: x + left, width: width - left };
-
-            // the downloads go below the code if there's room, else below the access.
-            const access = isTall ? codeRows + 2 : hasCode ? 13 : 8;
-            drawAccess(
-                canvas,
-                { ...right, y: top, height: access },
-                { file, openedAt },
-                isTall,
-            );
-            drawDownloads(
-                canvas,
-                {
-                    ...(isTall ? body : right),
-                    y: top + access,
-                    height: bottom - top - access,
-                },
-                downloads,
-                file.size,
-            );
+            drawDownloads(canvas, { ...rest, height }, downloads, file.size);
         },
         hints: () =>
             isCodeOpen
@@ -102,7 +67,7 @@ export function shareScreen(
                       copyHint('L', 'copy link'),
                       copyHint('P', 'password'),
                       copyHint('C', 'curl'),
-                      { key: 'K', action: 'code' },
+                      { key: 'K', action: 'QR code' },
                       { key: 'Ctrl+C', action: 'stop' },
                   ],
         onKey({ name }) {
@@ -120,55 +85,67 @@ export function shareScreen(
     };
 }
 
-/** How long the link is open & what to send, in the order one does it. */
+/** What to send in the order one does it, without frames so that it can be selected. Returns the row after it. */
 function drawAccess(
     canvas: Canvas,
-    rect: Rect,
-    { file, openedAt }: Pick<Share, 'file'> & { openedAt: number },
-    isLarge: boolean,
-): void {
+    { x, y: top, width }: Rect,
+    file: Share['file'],
+    link: string,
+): number {
+    const gap = canvas.size === 'small' ? 0 : 1;
     const left = file.deadline - Date.now();
-    const inner = canvas.panel(
-        rect,
+    canvas.text(
+        x,
+        top,
         file.expired
             ? 'Expired, running downloads may finish'
-            : `Open for ${formatCountdown(left)}`,
-        { right: formatSize(file.size) },
+            : `Open for ${formatClock(left)}`,
+        { bold: true, color: left < soon ? 'warn' : 'text' },
     );
-    const { x, width } = inner;
-    canvas.bar(
-        x,
-        inner.y,
-        width,
-        left / (file.deadline - openedAt),
-        'accentArea',
-    );
+    canvas.textRight(x + width, top, formatSize(file.size), { color: 'soft' });
 
-    const gap = canvas.size === 'small' ? 0 : 1;
-    let y = inner.y + 1 + gap;
+    const inside = { x: x + 3, width: width - 3 };
+    let y = top + 1 + gap;
     const step = (number: number, text: string) => {
         canvas.text(x, y, String(number), { color: 'accent', bold: true });
-        canvas.text(x + 3, y, text, { max: width - 3 });
-        y += 1;
+        canvas.text(x + 3, y, text, { color: 'soft' });
+        y++;
     };
-    const field = (label: string, value: string) => {
-        const height = isLarge ? 3 : 1;
-        const on = 'raised';
-        canvas.fill({ x: x + 3, y, width: width - 3, height }, on);
-        const row = y + (isLarge ? 1 : 0);
-        canvas.text(x + 5, row, label, { on, color: 'muted' });
-        canvas.text(x + 17, row, value, { on, bold: true });
-        y += height + (isLarge ? 1 : 0);
-    };
+    step(1, 'Send this link');
+    y = canvas.paragraph({ ...inside, y }, link, { bold: true }) + gap;
 
-    step(1, 'Send the link, or let them scan the code');
-    y += gap;
     step(2, 'Send these another way, for example by phone');
-    if (isLarge) y += 1;
-    field('User', shareUser);
-    field('Password', file.password);
-    if (!isLarge) y += gap;
-    step(3, 'They need the backup’s passphrase too');
+    for (const [label, value] of [
+        ['User', shareUser],
+        ['Password', file.password],
+    ] as const) {
+        canvas.text(x + 3, y, label, { color: 'muted' });
+        canvas.text(x + 14, y, value, { bold: true });
+        y++;
+    }
+    canvas.text(x + 3, y, 'and the backup’s own passphrase', { color: 'soft' });
+    y += 2;
+
+    canvas.text(
+        x,
+        y,
+        'On a server, they can use this instead of the link. It asks for the password:',
+        { color: 'muted', max: width },
+    );
+    y++;
+    for (const line of splitCommand(curlCommand(file), inside.width)) {
+        canvas.text(inside.x, y++, line);
+    }
+    return y + gap;
+}
+
+/** A command over several rows. It can still be copied as one if it breaks between its arguments. */
+function splitCommand(command: string, width: number): string[] {
+    const address = command.lastIndexOf(" '");
+    return [
+        ...wrap(`${command.slice(0, address)} \\`, width),
+        ...wrap(command.slice(address + 1), width),
+    ];
 }
 
 function drawDownloads(
@@ -177,6 +154,7 @@ function drawDownloads(
     downloads: Download[],
     size: number,
 ): void {
+    if (rect.height < 3) return;
     const count = (state: Download['state']) =>
         downloads.filter((download) => download.state === state).length;
     const inner = canvas.panel(rect, 'Downloads', {
@@ -192,7 +170,15 @@ function drawDownloads(
         );
         return;
     }
-    downloads.slice(-inner.height).forEach((download, i) => {
+    // the last row tells about those that don't fit.
+    const rows =
+        downloads.length > inner.height ? inner.height - 1 : inner.height;
+    const shown = downloads.slice(-rows);
+    if (shown.length < downloads.length) {
+        const more = plural(downloads.length - rows, 'earlier download');
+        canvas.text(inner.x, inner.y + rows, more, { color: 'muted' });
+    }
+    shown.forEach((download, i) => {
         const { from, state } = download;
         const y = inner.y + i;
         const end = inner.x + inner.width;

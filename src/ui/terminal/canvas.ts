@@ -8,6 +8,9 @@ export interface Rect {
     height: number;
 }
 
+/** Where text goes. Without a height it takes the rows it needs. */
+export type Area = Omit<Rect, 'height'> & { height?: number };
+
 export interface TextStyle {
     color?: Color;
     /** The surface below the text. */
@@ -27,15 +30,21 @@ const borders = {
     heavy: ['┏', '━', '┓', '┃', '┗', '┛'],
 } as const;
 
+/** Longer lines are hard to follow, so wider windows have everything in the middle. */
+const widest = 160;
+
 /** Draws on the screen by columns & rows. Everything a screen shows goes through here. */
 export class Canvas {
+    readonly width: number;
+    /** The columns of the window before the first one. */
+    readonly #left: number;
+
     constructor(
         private readonly buffer: OptimizedBuffer,
         private readonly theme: Theme,
-    ) {}
-
-    get width(): number {
-        return this.buffer.width;
+    ) {
+        this.width = Math.min(buffer.width, widest);
+        this.#left = Math.floor((buffer.width - this.width) / 2);
     }
 
     get height(): number {
@@ -58,7 +67,7 @@ export class Canvas {
         const fitting = max === undefined ? text : shorten(text, max);
         this.buffer.drawText(
             fitting,
-            x,
+            this.#left + x,
             y,
             this.theme[color],
             this.theme[on],
@@ -72,20 +81,43 @@ export class Canvas {
         this.text(x - length(text), y, text, style);
     }
 
-    /** Text in as many rows as it needs. Returns the row after it. */
+    /** Text in as many rows as it needs, or as there are. Returns the row after it. */
     paragraph(
-        { x, y, width }: { x: number; y: number; width: number },
+        { x, y, width, height = Infinity }: Area,
         text: string,
         style?: TextStyle,
     ): number {
+        if (height < 1) return y;
         const lines = wrap(text, width);
-        lines.forEach((line, i) => this.text(x, y + i, line, style));
-        return y + lines.length;
+        const shown = lines.slice(0, height);
+        if (lines.length > shown.length) {
+            const last = shown.pop() ?? '';
+            shown.push(shorten(`${last}…`, width).replace(/……$/, '…'));
+        }
+        shown.forEach((line, i) => this.text(x, y + i, line, style));
+        return y + shown.length;
+    }
+
+    /** The whole window, also what's beside the middle. */
+    clear(): void {
+        const { width, height } = this.buffer;
+        this.buffer.fillRect(0, 0, width, height, this.theme.base);
+    }
+
+    /** A row from edge to edge of the window. */
+    fillRow(y: number, color: Color): void {
+        this.buffer.fillRect(0, y, this.buffer.width, 1, this.theme[color]);
     }
 
     fill({ x, y, width, height }: Rect, color: Color): void {
         if (width > 0 && height > 0) {
-            this.buffer.fillRect(x, y, width, height, this.theme[color]);
+            this.buffer.fillRect(
+                this.#left + x,
+                y,
+                width,
+                height,
+                this.theme[color],
+            );
         }
     }
 
@@ -201,7 +233,7 @@ export class Canvas {
             });
             this.buffer.drawText(
                 line?.join('') ?? '',
-                x,
+                this.#left + x,
                 y + row / 2,
                 white,
                 black,
@@ -214,6 +246,23 @@ function eighths(share: number, width: number): string {
     const total = Math.round(clamp(share, 0, 1) * width * 8);
     const rest = total % 8;
     return '█'.repeat(Math.floor(total / 8)) + (rest ? fromLeft[rest] : '');
+}
+
+/** A list on the left & what it means on the right. The same on every screen, so that nothing jumps between them. */
+export function columns(
+    canvas: Canvas,
+    { x, y, width, height }: Rect,
+): [left: Rect, right: Rect] {
+    const left = { small: 39, medium: 42, large: 56 }[canvas.size];
+    return [
+        { x, y, width: left, height },
+        { x: x + left + 1, y, width: width - left - 1, height },
+    ];
+}
+
+/** The rest of an area from this row on. */
+export function below(rect: Rect, y: number): Rect {
+    return { ...rect, y, height: Math.max(0, rect.y + rect.height - y) };
 }
 
 export function clamp(value: number, lowest: number, highest: number): number {
@@ -261,6 +310,7 @@ const largeLetters: Record<string, [string, string, string]> = {
     '7': ['▀▀▀█', '   █', '   ▀'],
     '8': ['█▀▀█', '█▀▀█', '▀▀▀▀'],
     '9': ['█▀▀█', '▀▀▀█', '▀▀▀▀'],
+    ':': ['▄', ' ', '▀'],
     A: ['▄▀▀▄', '█▀▀█', '▀  ▀'],
     B: ['█▀▀▄', '█▀▀▄', '▀▀▀ '],
     R: ['█▀▀▄', '█▀▀▄', '▀  ▀'],

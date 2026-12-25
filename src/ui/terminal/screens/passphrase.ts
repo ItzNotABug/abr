@@ -1,11 +1,18 @@
 import { passphraseProblem } from '../../../commands/context';
+import { tasks } from '../../text';
+import { below } from '../canvas';
 import { drawNote } from '../panels';
-import type { Screen, Status } from '../window';
+import { drawBeside, type Screen, type Status } from '../window';
 
-/** Asks for a passphrase, for a new backup twice: a typo would make it useless. */
+/**
+ * Asks for a passphrase, for a new backup twice: a typo would make it useless.
+ *
+ * @param behind the question before, which stays on the left.
+ */
 export function passphraseScreen(
     purpose: 'encrypt' | 'open',
     problem: string | undefined,
+    behind: Screen | null,
     status: () => Status,
     onDone: (passphrase: string) => void,
     onBack: () => void,
@@ -32,12 +39,12 @@ export function passphraseScreen(
     };
 
     return {
-        title: isNew ? 'Back up' : 'Restore',
+        title: isNew ? tasks.backup : tasks.restore,
         status,
         draw(canvas, body) {
-            const width = Math.min(body.width, 76);
+            const rect = drawBeside(canvas, body, behind);
             const inner = canvas.panel(
-                { ...body, width, height: 12 },
+                { ...rect, height: 14 },
                 isNew ? 'Choose a passphrase' : 'This backup is encrypted',
             );
             let y = canvas.paragraph(
@@ -79,7 +86,7 @@ export function passphraseScreen(
             });
             y += labels.length * 2;
             if (shown)
-                drawNote(canvas, { ...inner, y }, '!', shown, {
+                drawNote(canvas, below(inner, y), '!', shown, {
                     color: 'warn',
                 });
         },
@@ -88,7 +95,7 @@ export function passphraseScreen(
                 key: 'Enter',
                 action:
                     isNew && current === 0
-                        ? 'once more'
+                        ? 'next'
                         : isNew
                           ? 'back up'
                           : 'check the backup',

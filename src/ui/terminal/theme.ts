@@ -96,7 +96,7 @@ const light: Record<Color, string> = {
 const dark256: Record<Color, number> = {
     base: 233,
     raised: 236,
-    selected: 53,
+    selected: 236,
     line: 240,
     text: 255,
     soft: 251,

@@ -2,8 +2,8 @@ import type { Setup } from '../../../appwrite/install';
 import type { BackupFile } from '../../../archive/library';
 import { sum } from '../../../backup/backup';
 import { formatShortTime, formatSize } from '../../../format';
-import { ago, plural, timeSince, volumeLabel } from '../../text';
-import type { Canvas, Rect } from '../canvas';
+import { ago, tasks, timeSince, volumeLabel } from '../../text';
+import { below, columns, wrap, type Canvas, type Rect } from '../canvas';
 import { Choice, hasItems } from '../choice';
 import {
     drawBackups,
@@ -28,33 +28,25 @@ export function filesScreen(
     if (!hasItems(backups)) throw new Error('There are no backups to choose.');
     const choice = new Choice(backups);
     return {
-        title: purpose === 'restore' ? 'Restore' : 'Share',
+        title: tasks[purpose],
         status,
-        draw(canvas, { x, y, width, height }) {
-            const left = { small: 39, medium: 43, large: 60 }[canvas.size];
-            const list = canvas.panel(
-                { x, y, width: left, height },
-                'Which backup?',
-                { right: String(backups.length) },
-            );
-            // the history is at the bottom.
-            const rows = list.height - 5;
+        draw(canvas, body) {
+            const [left, right] = columns(canvas, body);
+            const list = canvas.panel(left, 'Which backup?', {
+                right: String(backups.length),
+            });
+            // the history has three rows, right below the list.
+            const rows = Math.min(list.height - 4, backups.length);
             const { items, after } = choice.visible(rows);
             drawBackups(canvas, { ...list, height: rows }, items, {
                 selected: choice.selected,
                 after,
             });
-            const below = list.y + list.height - 3;
-            drawHistory(canvas, list.x, below, backups, choice.selected);
-            drawHistoryAxis(canvas, list.x, below + 2);
+            const history = list.y + rows + 1;
+            drawHistory(canvas, list.x, history, backups, choice.selected);
+            drawHistoryAxis(canvas, list.x, history + 2);
 
-            drawFile(
-                canvas,
-                { x: x + left + 1, y, width: width - left - 1, height },
-                choice.selected,
-                purpose,
-                setup,
-            );
+            drawFile(canvas, right, choice.selected, purpose, setup);
         },
         hints: () => [
             { key: '↑↓', action: 'choose' },
@@ -91,7 +83,9 @@ function drawFile(
         createdAt ? formatShortTime(createdAt).trim() : 'Backup',
         { right: createdAt ? ago(createdAt) : undefined },
     );
-    const last = inner.y + inner.height - 1;
+    // the whole name, people look for it in the folder.
+    const footer = wrap(`${name}, time in UTC`, inner.width);
+    const last = inner.y + inner.height - footer.length;
     let y = inner.y;
     if (details) {
         const sizes = Object.values(details.volumes);
@@ -105,11 +99,13 @@ function drawFile(
         canvas.text(
             inner.x,
             y + 1,
-            `${formatSize(sum(sizes))} in ${plural(sizes.length, 'volume')}, ${formatSize(size)} as a file`,
+            `${formatSize(size)} file, ${formatSize(sum(sizes))} of data`,
             { color: 'muted', max: inner.width },
         );
         const isSmall = canvas.size === 'small';
-        const height = isSmall ? 6 : Math.max(6, inner.height - 14);
+        const height = isSmall
+            ? 6
+            : Math.min(20, Math.max(6, inner.height - 14));
         const top = y + 3;
         drawContents(
             canvas,
@@ -128,7 +124,7 @@ function drawFile(
 
     y = drawFacts(
         canvas,
-        { ...inner, y },
+        { ...below(inner, y), height: last - y },
         purpose === 'share' ? shareFacts : restoreFacts(file, setup),
     );
     const missing =
@@ -138,15 +134,14 @@ function drawFile(
     if (missing.length && y < last - 1) {
         drawNote(
             canvas,
-            { ...inner, y: canvas.size === 'small' ? y : y + 1 },
+            { ...inner, y, height: last - y },
             '!',
             `${missing.map(volumeLabel).join(', ')}, here but not in this backup, is lost for good.`,
         );
     }
-    canvas.text(inner.x, last, `${name}, time in UTC`, {
-        color: 'muted',
-        max: inner.width,
-    });
+    footer.forEach((line, i) =>
+        canvas.text(inner.x, last + i, line, { color: 'muted' }),
+    );
 }
 
 function restoreFacts(
@@ -169,7 +164,7 @@ function restoreFacts(
         },
         {
             label: 'Encrypted',
-            value: encrypted ? 'yes, asks for it' : 'no',
+            value: encrypted ? 'yes, needs its passphrase' : 'no',
         },
     ];
 }

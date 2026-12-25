@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { appwriteDir } from '../appwrite/compose';
-import { insideOf, type Setup } from '../appwrite/install';
+import { insideOf, isUnfinished, type Setup } from '../appwrite/install';
 import { requireHelper } from '../archive/helper';
 import type { BackupContents } from '../archive/reader';
 import {
@@ -23,7 +23,7 @@ import {
     type RestorePlan,
     type RestoreResult,
 } from '../restore/restore';
-import { missesOverride, noOverride, shareable } from '../ui/text';
+import { missingFacts, shareable } from '../ui/text';
 import { Cancelled, type Report, type Ui } from '../ui/ui';
 import { backup } from './backup';
 import { passphraseVariable, type Context } from './context';
@@ -47,21 +47,38 @@ export async function restore(
 
     const file = await pickBackup(name, 'restore', ui, setup);
     requireOutside(file);
-    ui.begin('restore');
+    const volumes =
+        file.details && new Map(Object.entries(file.details.volumes));
+    ui.begin('restore', volumes ?? undefined);
     await requireHelper(interrupt.signal);
     const { contents, passphrase } = await checkWithPassphrase(file, context);
 
     const options = { passphrase, interrupt, progress: ui };
     try {
         let plan = await planRestore(file, contents, options);
-        while (!yes && (await ui.confirmRestore(plan)) === 'backup') {
-            await backUpFirst(context);
+        let saved: BackupFile | null = null;
+        while (!yes && (await ui.confirmRestore(plan, saved)) === 'backup') {
+            saved = await backUpFirst(context);
             // it took some of the disk.
             plan = await planRestore(file, contents, options);
         }
 
-        ui.begin('restore');
-        return report(plan, await restoreBackup(plan, options));
+        const startedAt = Date.now();
+        for (let isFirst = true; ; isFirst = false) {
+            ui.begin('restore');
+            try {
+                const result = await restoreBackup(plan, options);
+                if (!isFirst) result.downtime = Date.now() - startedAt;
+                return report(plan, result);
+            } catch (error) {
+                // the person already agreed to it, & Appwrite is off until it works.
+                if (interrupt.signal.aborted || !isUnfinished()) throw error;
+                if (!(await ui.showError(error, { canRetry: true }))) {
+                    throw new Cancelled();
+                }
+            }
+            plan = await planRestore(file, contents, options);
+        }
     } finally {
         await removeNewFolder();
     }
@@ -97,7 +114,7 @@ function report(
                   ]
                 : []),
             ...(otherServices ? [otherServices] : []),
-            ...(missesOverride(plan) ? [noOverride] : []),
+            ...missingFacts(plan),
             'On a new domain? Change it in appwrite/.env, then run "docker compose up -d" there.',
         ],
     };
@@ -113,13 +130,17 @@ function requireOutside({ path: file }: BackupFile): void {
 }
 
 /** Saves what a restore is about to delete. A person who changes their mind, or a failure, leads back to the question. */
-async function backUpFirst(context: Context): Promise<void> {
+async function backUpFirst(context: Context): Promise<BackupFile | null> {
+    const next = 'back to the restore';
     try {
-        await context.ui.showReport(await backup({}, context));
+        const made = await backup({}, context);
+        await context.ui.showReport(made, next);
+        return made.saved ?? null;
     } catch (error) {
-        if (error instanceof Cancelled) return;
+        if (error instanceof Cancelled) return null;
         if (!(error instanceof AbrError)) throw error;
-        await context.ui.showError(error);
+        await context.ui.showError(error, { next });
+        return null;
     }
 }
 

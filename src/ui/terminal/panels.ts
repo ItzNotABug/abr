@@ -2,10 +2,18 @@ import type { BackupFile } from '../../archive/library';
 import { sum } from '../../backup/backup';
 import { formatShortTime, formatSize } from '../../format';
 import { ago, volumeLabel } from '../text';
-import { type Canvas, type Rect, type TextStyle } from './canvas';
+import {
+    below,
+    wrap,
+    type Area,
+    type Canvas,
+    type Rect,
+    type TextStyle,
+} from './canvas';
 import type { Choice } from './choice';
 import { drawMap, volumeColor } from './map';
 import type { Color } from './theme';
+import { drawKey } from './window';
 
 /** What several screens draw inside of their panels. */
 
@@ -18,17 +26,18 @@ export interface Fact {
 const labelWidth = 12;
 
 /** Labels with their values, which may need several rows. Returns the row after them. */
-export function drawFacts(
-    canvas: Canvas,
-    { x, y, width, height }: Rect,
-    facts: Fact[],
-): number {
+export function drawFacts(canvas: Canvas, rect: Rect, facts: Fact[]): number {
+    const { x, y, width, height } = rect;
     let row = y;
     for (const { label, value, color = 'soft' } of facts) {
         if (row >= y + height) break;
         canvas.text(x, row, label, { color: 'muted' });
         row = canvas.paragraph(
-            { x: x + labelWidth, y: row, width: width - labelWidth },
+            {
+                ...below(rect, row),
+                x: x + labelWidth,
+                width: width - labelWidth,
+            },
             value,
             { color },
         );
@@ -36,11 +45,20 @@ export function drawFacts(
     return row;
 }
 
+/** The rows that {@link drawFacts} needs. */
+export function countRows(facts: Fact[], width: number): number {
+    return sum(
+        facts.map(({ value }) => wrap(value, width - labelWidth).length),
+    );
+}
+
 export interface Option {
     label: string;
     detail: string;
-    /** Something short on the right, e.g. its key. */
-    right?: string;
+    /** The key that does the same. */
+    key?: string;
+    /** What scripts call it. */
+    id?: string;
 }
 
 /** Options with a line of explanation each. Returns the row after them. */
@@ -60,12 +78,13 @@ export function drawOptions<T extends Option>(
             canvas.text(x, row + 1, '▌', { on, color: accent });
         }
         canvas.text(x + 2, row, option.label, { on, bold: isSelected });
-        if (option.right) {
-            canvas.textRight(x + width - 1, row, option.right, {
+        if (option.id) {
+            canvas.textRight(x + width - 1, row, option.id, {
                 on,
                 color: 'muted',
             });
         }
+        if (option.key) drawKey(canvas, x + width - 4, row, option.key);
         canvas.text(x + 2, row + 1, option.detail, {
             on,
             color: isSelected ? 'soft' : 'muted',
@@ -81,7 +100,17 @@ export function drawBackups(
     canvas: Canvas,
     { x, y, width, height }: Rect,
     backups: readonly BackupFile[],
-    { selected, after = 0 }: { selected?: BackupFile; after?: number } = {},
+    {
+        selected,
+        after = 0,
+        made,
+    }: {
+        selected?: BackupFile;
+        /** How many follow that aren't in the list. */
+        after?: number;
+        /** The one that was just made. */
+        made?: BackupFile;
+    } = {},
 ): void {
     const total = backups.length + after;
     // the last row tells about those that don't fit.
@@ -109,7 +138,9 @@ export function drawBackups(
         } else {
             canvas.text(start, row, name, { ...style, max: end - start - 20 });
         }
-        if (createdAt && (encrypted || isWide)) {
+        if (backup.path === made?.path) {
+            canvas.textRight(end - 8, row, '✓ new', { on, color: 'good' });
+        } else if (createdAt && (encrypted || isWide)) {
             // sizes have up to 7 columns.
             canvas.textRight(end - 8, row, ago(createdAt), {
                 on,
@@ -141,7 +172,7 @@ export function drawSizes(
         const day = createdAt ? calendarDaysSince(createdAt) : -1;
         if (day in sizes) sizes[daysShown - 1 - day] = size;
     }
-    canvas.graph({ x, y, width: daysShown, height }, sizes, 'soft');
+    canvas.graph({ x, y, width: daysShown, height }, sizes, 'other');
     sizes.forEach((size, i) => {
         if (!size) canvas.text(x + i, y + height - 1, '·', { color: 'muted' });
     });
@@ -190,21 +221,24 @@ function calendarDaysSince(date: Date): number {
  * The largest volumes with their sizes as lengths, the small ones together.
  *
  * @param sizes `null` while they're measured.
- * @param before the sizes in the last backup, to show what grew.
+ * @param before the last backup, to show what grew.
  */
 export function drawVolumes(
     canvas: Canvas,
     { x, y, width, height }: Rect,
     volumes: string[],
     sizes: Map<string, number> | null,
-    before?: Record<string, number>,
+    before?: BackupFile,
 ): void {
     const size = (volume: string) => sizes?.get(volume) ?? 0;
     const sorted = [...volumes].sort((a, b) => size(b) - size(a));
-    // what the last column means goes below it.
-    const showsGrowth = canvas.size === 'large' && sizes && before;
-    const rows = showsGrowth ? height - 1 : height;
-    const alone = sorted.slice(0, sorted.length > rows ? rows - 1 : rows);
+    const old = canvas.size === 'large' ? before?.details?.volumes : undefined;
+    if (old && before?.createdAt) {
+        const day = formatShortTime(before.createdAt).split(',')[0]?.trim();
+        // in the empty row on top.
+        canvas.textRight(x + width, y - 1, `since ${day}`, { color: 'muted' });
+    }
+    const alone = sorted.slice(0, sorted.length > height ? height - 1 : height);
     const rest = sorted.slice(alone.length);
     const total = sum(sorted.map(size)) || 1;
     const largest = size(sorted[0] ?? '') || 1;
@@ -222,9 +256,9 @@ export function drawVolumes(
     };
     alone.forEach((volume, i) => {
         draw(y + i, volumeLabel(volume), size(volume), volumeColor(volume));
-        const old = before?.[volume];
-        if (!growthWidth || !sizes || old === undefined) return;
-        const change = size(volume) - old;
+        const then = old?.[volume];
+        if (!sizes || then === undefined) return;
+        const change = size(volume) - then;
         // smaller changes are noise.
         if (Math.abs(change) < 1024 * 1024) return;
         canvas.textRight(
@@ -241,12 +275,6 @@ export function drawVolumes(
             sum(rest.map(size)),
             'other',
         );
-    }
-    if (showsGrowth) {
-        const below = y + alone.length + Math.sign(rest.length);
-        canvas.textRight(x + width, below, 'since the last backup', {
-            color: 'muted',
-        });
     }
 }
 
@@ -271,11 +299,15 @@ function percentOf(bytes: number, total: number): string {
 /** A line with a mark, over as many rows as it needs. Returns the row after it. */
 export function drawNote(
     canvas: Canvas,
-    { x, y, width }: { x: number; y: number; width: number },
+    { x, y, width, height }: Area,
     mark: '✓' | '!' | '×',
     text: string,
     style: TextStyle = {},
 ): number {
     canvas.text(x, y, mark, { color: mark === '✓' ? 'good' : 'warn' });
-    return canvas.paragraph({ x: x + 2, y, width: width - 2 }, text, style);
+    return canvas.paragraph(
+        { x: x + 2, y, width: width - 2, height },
+        text,
+        style,
+    );
 }

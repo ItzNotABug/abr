@@ -13,6 +13,7 @@ import {
     Cancelled,
     type BackupChoice,
     type CommandName,
+    type ErrorOptions,
     type Overview,
     type Report,
     type Ui,
@@ -36,19 +37,21 @@ export class TerminalUi implements Ui {
     readonly #afterwards = new PlainUi();
     #receipts: (() => void)[] = [];
     #overview: Overview | null = null;
+    /** The last list to choose from. It stays next to what's asked after it. */
+    #behind: Screen | null = null;
     #job: Job | null = null;
     #shownPercent = -1;
 
-    private constructor(
+    /** @param window for tests, everything else uses {@link open}. */
+    constructor(
         private readonly window: Window,
         private readonly interrupt: Interrupt,
-    ) {}
+    ) {
+        window.onCtrlC = () => this.#pressCtrlC();
+    }
 
     static async open(interrupt: Interrupt): Promise<TerminalUi> {
-        const window = await Window.open();
-        const ui = new TerminalUi(window, interrupt);
-        window.onCtrlC = () => ui.#pressCtrlC();
-        return ui;
+        return new TerminalUi(await Window.open(), interrupt);
     }
 
     close(): void {
@@ -73,10 +76,25 @@ export class TerminalUi implements Ui {
     ): Promise<BackupChoice> {
         this.#overview = overview;
         const { type, encrypt } = known;
-        if (type && encrypt !== undefined) return { type, encrypt };
-        return this.#ask((done, cancel) =>
-            typeScreen(known, overview, this.#status, done, cancel),
-        );
+        const create = (
+            done: (choice: BackupChoice) => void,
+            cancel: () => void,
+        ) =>
+            (this.#behind = typeScreen(
+                known,
+                overview,
+                this.#status,
+                done,
+                cancel,
+            ));
+        if (type && encrypt !== undefined) {
+            create(
+                () => {},
+                () => {},
+            );
+            return { type, encrypt };
+        }
+        return this.#ask(create);
     }
 
     askPassphrase(
@@ -84,7 +102,14 @@ export class TerminalUi implements Ui {
         problem?: string,
     ): Promise<string> {
         return this.#ask((done, cancel) =>
-            passphraseScreen(purpose, problem, this.#status, done, cancel),
+            passphraseScreen(
+                purpose,
+                problem,
+                this.#behind,
+                this.#status,
+                done,
+                cancel,
+            ),
         );
     }
 
@@ -93,18 +118,37 @@ export class TerminalUi implements Ui {
         purpose: 'restore' | 'share',
         setup: Setup | null,
     ): Promise<BackupFile> {
-        return this.#ask((done, cancel) =>
-            filesScreen(backups, purpose, setup, this.#status, done, cancel),
+        return this.#ask(
+            (done, cancel) =>
+                (this.#behind = filesScreen(
+                    backups,
+                    purpose,
+                    setup,
+                    this.#status,
+                    done,
+                    cancel,
+                )),
         );
     }
 
     confirmSpace(shortage: Shortage): Promise<boolean> {
-        return this.#ask((done) => spaceScreen(shortage, this.#status, done));
+        return this.#ask((done) =>
+            spaceScreen(
+                shortage,
+                this.#overview?.backups ?? [],
+                this.#behind,
+                this.#status,
+                done,
+            ),
+        );
     }
 
-    confirmRestore(plan: RestorePlan): Promise<'restore' | 'backup'> {
+    confirmRestore(
+        plan: RestorePlan,
+        saved: BackupFile | null,
+    ): Promise<'restore' | 'backup'> {
         return this.#ask((done, cancel) =>
-            confirmScreen(plan, (answer) =>
+            confirmScreen(plan, saved, (answer) =>
                 answer === 'back' ? cancel() : done(answer),
             ),
         );
@@ -112,8 +156,15 @@ export class TerminalUi implements Ui {
 
     // progress
 
-    begin(command: CommandName): void {
-        const job = new Job(command);
+    begin(command: CommandName, expected?: Map<string, number>): void {
+        const { measure, backups } = this.#overview ?? {};
+        const last = backups?.[0]?.details?.volumes;
+        // a backup is about as large as what the start screen measured, or as the last one.
+        const known =
+            command === 'backup'
+                ? (measure?.sizes ?? new Map(Object.entries(last ?? {})))
+                : undefined;
+        const job = new Job(command, expected ?? known, this.#job);
         this.#job = job;
         this.window.show(progressScreen(job, this.#status));
     }
@@ -171,24 +222,44 @@ export class TerminalUi implements Ui {
 
     // endings
 
-    async showReport(report: Report): Promise<void> {
+    async showReport(report: Report, next = 'quit'): Promise<void> {
         this.#receipts.push(() => void this.#afterwards.showReport(report));
         const job = this.#job;
         if (!job) return;
         this.window.setTitle(`Done, ${serverName}`);
         this.window.notify(report.title);
-        await this.#acknowledge((close) =>
-            reportScreen(report, job, this.#status, close),
+        await this.#acknowledge((onClose) =>
+            reportScreen(report, job, next, this.#ending(onClose)),
         );
     }
 
-    async showError(error: unknown): Promise<void> {
-        this.#receipts.push(() => void this.#afterwards.showError(error));
+    async showError(
+        error: unknown,
+        options: ErrorOptions = {},
+    ): Promise<boolean> {
+        const print = () => void this.#afterwards.showError(error);
+        this.#receipts.push(print);
         this.window.setTitle(`Failed, ${serverName}`);
         this.window.notify('That didn’t work');
-        await this.#acknowledge((close) =>
-            errorScreen(error, this.#job, this.#status, close),
+        let again = false;
+        await this.#acknowledge((onClose) =>
+            errorScreen(
+                error,
+                this.#job,
+                options,
+                this.#ending(onClose),
+                () => {
+                    again = true;
+                    onClose();
+                },
+            ),
         );
+        return again;
+    }
+
+    #ending(onClose: () => void) {
+        const backups = this.#overview?.backups ?? [];
+        return { status: this.#status, backups, onClose };
     }
 
     /** Shows a last screen until a key is pressed, or a signal says that nobody is there. */
@@ -230,9 +301,10 @@ export class TerminalUi implements Ui {
         if (!this.interrupt.isGuarded || !job) {
             return this.interrupt.trigger('SIGINT');
         }
+        const progress = progressScreen(job, this.#status);
         this.window.show(
-            stopScreen(this.#status, (stops) => {
-                this.window.show(progressScreen(job, this.#status));
+            stopScreen(job, progress, (stops) => {
+                this.window.show(progress);
                 if (stops) this.interrupt.stop('SIGINT');
             }),
         );
@@ -240,10 +312,8 @@ export class TerminalUi implements Ui {
 
     /** Keeps the tab's title at how far the job is. */
     #showShare(): void {
-        const share = this.#job?.share;
-        if (share === null || share === undefined) return;
-        const percent = Math.floor(share * 100);
-        if (percent === this.#shownPercent) return;
+        const percent = this.#job?.percent ?? null;
+        if (percent === null || percent === this.#shownPercent) return;
         this.#shownPercent = percent;
         this.window.setTitle(
             `${percent}% ${this.#job?.command}, ${serverName}`,

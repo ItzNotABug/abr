@@ -40,7 +40,26 @@ export class Job implements Progress {
     #movingSince: number | null = null;
     #sampled = { at: Date.now(), bytes: 0 };
 
-    constructor(readonly command: CommandName) {}
+    /**
+     * @param expected the volumes with their sizes, if they're known before the job measured them.
+     * @param before a job that failed & is done again. Appwrite is still off.
+     */
+    constructor(
+        readonly command: CommandName,
+        readonly expected = new Map<string, number>(),
+        before: Job | null = null,
+    ) {
+        if (!before || before.state === 'running') return;
+        this.state = before.state;
+        this.stateSince = before.stateSince;
+        this.offSince = before.offSince;
+    }
+
+    /** The {@link share} for people. 100% only shows once Appwrite answers again, on the result. */
+    get percent(): number | null {
+        const { share } = this;
+        return share === null ? null : Math.min(99, Math.floor(share * 100));
+    }
 
     get current(): Step | undefined {
         return this.steps.find(

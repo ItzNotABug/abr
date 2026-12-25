@@ -6,7 +6,12 @@ import {
     readCompose,
     type ComposeConfig,
 } from '../appwrite/compose';
-import { describeInstall, insideOf, unfinishedMark } from '../appwrite/install';
+import {
+    describeInstall,
+    insideOf,
+    isUnfinished,
+    unfinishedMark,
+} from '../appwrite/install';
 import { project } from '../appwrite/volumes';
 import { asRoot } from '../archive/helper';
 import type { BackupFile } from '../archive/library';
@@ -194,7 +199,9 @@ function incomplete(dir: string, missing: string[]): AbrError {
  */
 export async function swapFolders(moved: string[]): Promise<string | null> {
     const time = new Date().toISOString().slice(0, 19).replaceAll(':', '-');
-    const oldDir = path.join(process.cwd(), `appwrite-old-${time}`);
+    // what a restore that failed left here isn't what a person looks for later.
+    const name = isUnfinished() ? 'unfinished' : 'old';
+    const oldDir = path.join(process.cwd(), `appwrite-${name}-${time}`);
     const hasOld = fs.existsSync(appwriteDir());
     const undo: [from: string, to: string][] = [];
     const move = async (from: string, to: string) => {

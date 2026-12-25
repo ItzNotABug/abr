@@ -1,16 +1,24 @@
 import { appwriteDir } from '../appwrite/compose';
-import { composeKey, project } from '../appwrite/volumes';
+import { buildsVolume, composeKey, project } from '../appwrite/volumes';
 import { lacksFiles, type BackupFile } from '../archive/library';
 import { sum } from '../backup/backup';
 import { engines } from '../databases';
 import { formatSize } from '../format';
 import type { RestorePlan } from '../restore/restore';
+import type { CommandName } from './ui';
 
 /** Wording that every screen shares. */
 
 export function plural(count: number, noun: string): string {
     return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
+
+/** What a command does to this server, before the server's name. */
+export const tasks: Record<CommandName, string> = {
+    backup: 'Back up',
+    restore: 'Restore on',
+    share: 'Share from',
+};
 
 const minute = 60_000;
 const hour = 60 * minute;
@@ -101,22 +109,28 @@ export function keptFacts({
     return kept.map((value, i) => [i ? '' : 'Kept', value]);
 }
 
-/** Whether a backup can't tell if its server had an override, & there's none here either. */
-export function missesOverride({
+/** What a backup by an old ABR may lack, & isn't here either. */
+export function missingFacts({
     file,
     contents,
     removal,
-}: RestorePlan): boolean {
-    return (
-        lacksFiles(file) &&
-        ![...contents.files, ...removal.filesNotInBackup].some((name) =>
-            name.includes('compose.override.'),
-        )
-    );
+}: RestorePlan): string[] {
+    if (!lacksFiles(file)) return [];
+    const files = [...contents.files, ...removal.filesNotInBackup];
+    const hasBuilds = contents.volumes.has(buildsVolume) || removal.keepsBuilds;
+    return [
+        ...(files.some((name) => name.includes('compose.override.'))
+            ? []
+            : [
+                  'This old backup holds no docker-compose.override.yml. If its server had one, put it into the appwrite folder.',
+              ]),
+        ...(hasBuilds
+            ? []
+            : [
+                  'This old backup holds no compiled functions and sites. Deploy them again after the restore.',
+              ]),
+    ];
 }
-
-export const noOverride =
-    'This old backup holds no docker-compose.override.yml. If its server had one, put it into the appwrite folder.';
 
 /** What exactly is replaced: a server can have more than one Appwrite. */
 export function describeTarget({ removal }: RestorePlan): string {
@@ -150,7 +164,7 @@ export function removalFacts(
     }
     facts.push(...keptFacts(plan));
     if (otherServices) facts.push(['Services', otherServices]);
-    if (missesOverride(plan)) facts.push(['Missing', noOverride]);
+    for (const missing of missingFacts(plan)) facts.push(['Missing', missing]);
     facts.push([
         'Restored',
         `${plural(contents.volumes.size, 'volume')} and ${plural(contents.files.length, 'file')}`,

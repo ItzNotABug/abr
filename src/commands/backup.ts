@@ -111,5 +111,6 @@ function report(
                 : []),
         ],
         command: copyCommand(file),
+        saved: file,
     };
 }

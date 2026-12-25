@@ -1,7 +1,7 @@
 import { wrap, type Canvas, type Rect } from './canvas';
 import type { LogEntry } from './job';
 
-/** The last lines in a panel. A warning stays on top, the rest goes by. */
+/** The last lines in a panel. Warnings have their own place on the screen. */
 export function drawLastLog(
     canvas: Canvas,
     rect: Rect,
@@ -10,27 +10,19 @@ export function drawLastLog(
     const inner = canvas.panel(rect, 'Log');
     // it's text only, so it needs no empty row on top.
     const height = rect.height - 2;
-    const warning = entries.findLast(({ isWarning }) => isWarning);
-    const others = entries.filter(({ isWarning }) => !isWarning);
-    const shown = [
-        ...(warning ? [warning] : []),
-        ...others.slice(warning ? 1 - height : -height),
-    ];
-    shown.forEach((entry, i) =>
-        drawLogEntry(canvas, { ...inner, y: rect.y + 1 + i }, entry),
-    );
-}
-
-function drawLogEntry(
-    canvas: Canvas,
-    { x, y, width }: { x: number; y: number; width: number },
-    { at, text, isWarning }: LogEntry,
-): void {
-    canvas.text(x, y, at.toLocaleTimeString('en-GB'), { color: 'muted' });
-    canvas.text(x + 10, y, isWarning ? `! ${text}` : text, {
-        color: isWarning ? 'warn' : 'soft',
-        max: width - 10,
-    });
+    entries
+        .filter(({ isWarning }) => !isWarning)
+        .slice(-height)
+        .forEach(({ at, text }, i) => {
+            const y = rect.y + 1 + i;
+            canvas.text(inner.x, y, at.toLocaleTimeString('en-GB'), {
+                color: 'muted',
+            });
+            canvas.text(inner.x + 10, y, text, {
+                color: 'soft',
+                max: inner.width - 10,
+            });
+        });
 }
 
 /** Everything that happened, the newest at the end. */

@@ -1,118 +1,158 @@
+import type { BackupFile } from '../../../archive/library';
 import { describe } from '../../../errors';
-import type { Canvas, Rect } from '../canvas';
+import { ago, tasks } from '../../text';
+import type { ErrorOptions, Report } from '../../ui';
+import { below, type Canvas, type Rect } from '../canvas';
 import type { Job } from '../job';
 import { drawLastLog } from '../log';
 import { drawMovingMap } from '../map';
-import { drawFacts, drawNote } from '../panels';
-import type { Report } from '../../ui';
+import { drawBackups, drawFacts, drawNote } from '../panels';
 import type { Screen, Status } from '../window';
+import { drawWarnings } from './progress';
 
-const titles = { backup: 'Back up', restore: 'Restore', share: 'Share' };
 const failures = {
     backup: 'The backup failed',
     restore: 'The restore failed',
     share: 'Sharing failed',
 };
 
-function closing(onClose: () => void): Pick<Screen, 'hints' | 'onKey'> {
+/** What a last screen needs besides what happened. */
+interface Ending {
+    status: () => Status;
+    /** Newest first, from before the command. */
+    backups: BackupFile[];
+    onClose: () => void;
+}
+
+/** The map only says "all of it" here, so it stays small. */
+const mapRows = 8;
+
+/** How a command ended well, with the finished map & the new backup next to the older ones. */
+export function reportScreen(
+    { title, facts, notes, command, saved, failed }: Report,
+    job: Job,
+    next: string,
+    { status, backups, onClose }: Ending,
+): Screen {
     return {
-        hints: () => [{ key: 'Enter', action: 'close' }],
+        title: tasks[job.command],
+        status,
+        draw(canvas, body) {
+            const inside = { x: body.x + 2, width: body.width - 2 };
+            let y = drawNote(canvas, body, failed ? '!' : '✓', title, {
+                bold: true,
+            });
+            y = drawFacts(
+                canvas,
+                { ...below(body, y + 1), ...inside },
+                facts.map(([label, value]) => ({ label, value })),
+            );
+            if (command) {
+                y = canvas.paragraph({ ...inside, y: y + 1 }, command.purpose, {
+                    color: 'muted',
+                });
+                y = canvas.paragraph({ ...inside, y }, command.line);
+            }
+            for (const note of notes) {
+                y = canvas.paragraph({ ...inside, y: y + 1 }, note, {
+                    color: 'soft',
+                });
+            }
+            y = drawWarnings(canvas, below(body, y + 1), job, 3);
+            // a small window only has room for one of them.
+            if (!saved || canvas.size !== 'small') {
+                y = drawFinishedMap(canvas, below(body, y), job);
+            }
+            if (!saved) return;
+            const all = [saved, ...backups];
+            const list = below(body, y);
+            const height = Math.min(list.height, all.length + 3);
+            if (height < 4) return;
+            const inner = canvas.panel(
+                { ...list, height, width: Math.min(list.width, 76) },
+                'Your backups',
+                { right: String(all.length) },
+            );
+            drawBackups(canvas, inner, all, { made: saved });
+        },
+        ...closing(next, onClose),
+    };
+}
+
+function closing(
+    next: string,
+    onClose: () => void,
+): Pick<Screen, 'hints' | 'onKey'> {
+    return {
+        hints: () => [{ key: 'Enter', action: next }],
         onKey({ name }) {
             if (['return', 'escape', 'q'].includes(name)) onClose();
         },
     };
 }
 
-/** How a command ended well, with the finished map below it. */
-export function reportScreen(
-    { title, facts, notes, command }: Report,
-    job: Job,
-    status: () => Status,
-    onClose: () => void,
-): Screen {
-    return {
-        title: titles[job.command],
-        status,
-        draw(canvas, body) {
-            const { x, width } = body;
-            let y = body.y;
-            y = drawNote(canvas, { x, y, width }, '✓', title, { bold: true });
-            y = drawFacts(
-                canvas,
-                { ...body, x: x + 2, y: y + 1, width: width - 2 },
-                facts.map(([label, value]) => ({ label, value })),
-            );
-            if (command) {
-                y = canvas.paragraph(
-                    { x: x + 2, y: y + 1, width: width - 2 },
-                    command.purpose,
-                    { color: 'muted' },
-                );
-                y = canvas.paragraph(
-                    { x: x + 2, y, width: width - 2 },
-                    command.line,
-                );
-            }
-            for (const note of notes) {
-                y = canvas.paragraph(
-                    { x: x + 2, y: y + 1, width: width - 2 },
-                    note,
-                    { color: 'soft' },
-                );
-            }
-            y = drawWarnings(canvas, { ...body, y: y + 1 }, job);
-            drawFinishedMap(canvas, { ...body, y }, body, job);
-        },
-        ...closing(onClose),
-    };
-}
-
-/** The same map as during the job, all of it done. Left out if there's no room. */
+/** The same map as during the job. Left out if there's no room. Returns the row after it. */
 function drawFinishedMap(
     canvas: Canvas,
     rect: Rect,
-    body: Rect,
     { sizes, done, command }: Job,
-): void {
-    const height = body.y + body.height - rect.y;
-    if (!sizes.size || height < 7) return;
+): number {
+    if (!sizes.size || rect.height < 7) return rect.y;
+    const height = Math.min(rect.height, mapRows + 2);
     const inner = canvas.panel(
         { ...rect, height },
         command === 'restore' ? 'Restored' : 'Saved',
         { right: `${sizes.size} of ${sizes.size}` },
     );
-    drawMovingMap(
-        canvas,
-        { ...inner, y: rect.y + 1, height: height - 2 },
-        sizes,
-        done,
-    );
+    const map = { ...inner, y: rect.y + 1, height: height - 2 };
+    drawMovingMap(canvas, map, sizes, done);
+    return rect.y + height;
 }
 
 /** What went wrong & what to do. Whether Appwrite still runs is in the strip. */
 export function errorScreen(
     error: unknown,
     job: Job | null,
-    status: () => Status,
-    onClose: () => void,
+    { next = 'quit', canRetry }: ErrorOptions,
+    { status, backups, onClose }: Ending,
+    onRetry: () => void,
 ): Screen {
     const { message, nextStep } = describe(error);
+    const failure = job && failures[job.command];
     const step = job?.current;
+    const last = backups[0]?.createdAt;
+    const { hints, onKey } = closing(next, onClose);
     return {
-        title: job ? titles[job.command] : 'Error',
-        status,
+        title: job ? tasks[job.command] : 'Error on',
+        status() {
+            const { text, ...rest } = status();
+            if (!failure) return { text, ...rest };
+            return {
+                ...rest,
+                mark: '×',
+                text: `${failure}. ${text}`,
+                color: 'warn',
+            };
+        },
         draw(canvas, body) {
-            const { x, width } = body;
-            let y = drawNote(
-                canvas,
-                { x, y: body.y, width },
-                '×',
-                job
-                    ? `${failures[job.command]}${step ? `, at "${step.name}"` : ''}`
-                    : 'ABR can’t do that',
-                { bold: true },
-            );
-            const inside = { x: x + 2, width: Math.min(width - 2, 100) };
+            const title = failure
+                ? `${failure}${step ? `, at "${step.name}"` : ''}`
+                : 'ABR can’t do that';
+            let y = drawNote(canvas, body, '×', title, {
+                bold: true,
+                color: 'warn',
+            });
+            const inside = {
+                x: body.x + 2,
+                width: Math.min(body.width - 2, 100),
+            };
+            if (job?.command === 'backup') {
+                // the question in this moment is whether there's one at all.
+                y = canvas.paragraph(
+                    { ...inside, y },
+                    `There’s no new backup. ${last ? `The last one is from ${ago(last)}.` : 'There’s none from before either.'}`,
+                );
+            }
             y = canvas.paragraph({ ...inside, y: y + 1 }, message, {
                 color: 'soft',
             });
@@ -121,24 +161,18 @@ export function errorScreen(
                 y = canvas.paragraph({ ...inside, y: y + 2 }, nextStep);
             }
             if (!job) return;
-            y = drawWarnings(canvas, { ...body, y: y + 1 }, job);
+            y = drawWarnings(canvas, below(body, y + 1), job, 3);
             const height = Math.min(10, body.y + body.height - y);
             if (height < 4) return;
-            drawLastLog(
-                canvas,
-                { ...body, y, height },
-                job.log.filter(({ isWarning }) => !isWarning),
-            );
+            drawLastLog(canvas, { ...body, y, height }, job.log);
         },
-        ...closing(onClose),
+        hints: () => [
+            ...(canRetry ? [{ key: 'R', action: 'restore again' }] : []),
+            ...hints(),
+        ],
+        onKey(key) {
+            if (canRetry && key.name === 'r') onRetry();
+            else onKey?.(key);
+        },
     };
-}
-
-function drawWarnings(canvas: Canvas, rect: Rect, { log }: Job): number {
-    // the newest ones, a small window has no room for more.
-    const warnings = log.filter(({ isWarning }) => isWarning).slice(-3);
-    return warnings.reduce(
-        (y, { text }) => drawNote(canvas, { ...rect, y }, '!', text),
-        rect.y,
-    );
 }

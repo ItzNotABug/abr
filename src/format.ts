@@ -4,7 +4,8 @@ export function formatSize(bytes: number): string {
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
     let size = bytes;
     let unit = 0;
-    while (size >= 1024 && unit < units.length - 1) {
+    // `1.0 GB` & not `1017 MB`, four digits are hard to compare.
+    while (size >= 999.5 && unit < units.length - 1) {
         size /= 1024;
         unit++;
     }
@@ -20,9 +21,9 @@ export function formatDuration(ms: number): string {
     return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
-/** Time left on a link, e.g. `14:59` or `1:04:59`. */
-export function formatCountdown(ms: number): string {
-    const total = Math.max(0, Math.ceil(ms / 1000));
+/** For times that go on, e.g. `14:59` or `1:04:59`. */
+export function formatClock(ms: number): string {
+    const total = Math.max(0, Math.round(ms / 1000));
     const pad = (value: number) => String(value).padStart(2, '0');
     const hours = Math.floor(total / 3600);
     const minutes = Math.floor((total % 3600) / 60);

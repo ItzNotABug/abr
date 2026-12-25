@@ -1,18 +1,17 @@
-import { formatDuration, formatSize } from '../../../format';
-import { plural, timeLeft } from '../../text';
-import { length, type Canvas, type Rect } from '../canvas';
+import { formatClock, formatDuration, formatSize } from '../../../format';
+import { plural, tasks, timeLeft } from '../../text';
+import { below, length, type Canvas, type Rect } from '../canvas';
 import type { Job, Step } from '../job';
 import { drawLastLog, drawWholeLog } from '../log';
 import { drawMovingMap } from '../map';
+import { drawNote } from '../panels';
 import type { Screen, Status } from '../window';
-
-const titles = { backup: 'Back up', restore: 'Restore', share: 'Share' };
 
 /** A command at work: how far the whole job is, what's done of each volume & what happened so far. */
 export function progressScreen(job: Job, status: () => Status): Screen {
     let isLogOpen = false;
     return {
-        title: titles[job.command],
+        title: tasks[job.command],
         status,
         draw(canvas, body) {
             job.tick();
@@ -24,11 +23,12 @@ export function progressScreen(job: Job, status: () => Status): Screen {
                 : drawNumber(canvas, body, job);
             drawSteps(canvas, { ...body, y: top }, job.steps);
 
-            const lower = { small: 6, medium: 6, large: 8 }[canvas.size];
-            const y = top + 2;
+            const lower = { small: 5, medium: 6, large: 8 }[canvas.size];
+            const y = drawWarnings(canvas, below(body, top + 2), job, 2);
             const height = body.y + body.height - y - lower;
             drawVolumesPanel(canvas, { ...body, y, height }, job);
-            drawLower(canvas, { ...body, y: y + height, height: lower }, job);
+            const log = { ...body, y: y + height, height: lower };
+            drawLastLog(canvas, log, job.log);
         },
         hints: () => [
             {
@@ -51,8 +51,10 @@ export function progressScreen(job: Job, status: () => Status): Screen {
 }
 
 /** What a person wants to know first, in words. */
-function headline({ share, elapsed, state }: Job): string {
-    if (state === 'starting') return 'Waiting until Appwrite answers';
+function headline({ command, share, elapsed, state }: Job): string {
+    if (state === 'starting') {
+        return `${command === 'restore' ? 'Data is back' : 'The file is saved'}. Waiting until Appwrite answers`;
+    }
     if (share === null) return 'This takes a few seconds';
     if (share >= 1) return 'Almost done';
     return timeLeft(elapsed, share) || 'Getting going';
@@ -64,54 +66,70 @@ function amountText({ amounts }: Job): string {
         : '';
 }
 
-/** The large number with its words. Returns the row for the steps. */
-function drawNumber(canvas: Canvas, { x, y }: Rect, job: Job): number {
-    const { share } = job;
+/** How far it is, or how long Appwrite is off already while nothing else moves. */
+function mainNumber({ percent, state, offSince }: Job): string {
+    if (state === 'starting') return formatClock(Date.now() - offSince);
+    return percent === null ? '' : `${percent}%`;
+}
+
+/** The large number with its words, & the speed on the right. Returns the row for the steps. */
+function drawNumber(canvas: Canvas, rect: Rect, job: Job): number {
+    const { x, y, width } = rect;
+    const number = mainNumber(job);
     let words = x;
-    if (share !== null) {
-        const end = canvas.large(
-            x,
-            y,
-            String(Math.floor(share * 100)),
-            'accent',
-        );
-        canvas.text(end + 1, y + 2, '%', { color: 'accent' });
-        // a fixed place, so that nothing jumps at 10% & 100% fits.
-        words = x + 18;
+    if (number) {
+        const color = job.state === 'starting' ? 'warn' : 'accent';
+        const end = canvas.large(x, y, number.replace('%', ''), color);
+        if (number.endsWith('%')) canvas.text(end + 1, y + 2, '%', { color });
+        // a fixed place, so that nothing jumps at 10%.
+        words = Math.max(x + 14, end + 3);
     }
+    const lines =
+        job.state === 'starting'
+            ? ['so long Appwrite has been off']
+            : [
+                  amountText(job),
+                  `${formatDuration(Date.now() - job.startedAt)} so far`,
+              ].filter(Boolean);
     canvas.text(words, y, headline(job), { bold: true });
-    canvas.text(words, y + 1, amountText(job), { color: 'soft' });
-    canvas.text(
-        words,
-        y + 2,
-        `${formatDuration(Date.now() - job.startedAt)} so far`,
-        { color: 'muted' },
+    lines.forEach((line, i) =>
+        canvas.text(words, y + 1 + i, line, { color: i ? 'muted' : 'soft' }),
     );
+    if (job.speed > 0) {
+        const speed = { x: x + width - 32, y: y + 1, width: 32, height: 2 };
+        canvas.textRight(x + width, y, `${formatSize(job.speed)}/s`, {
+            color: 'soft',
+        });
+        canvas.graph(speed, job.speeds, 'other');
+    }
     return y + 4;
 }
 
 /** The same in one line, for small windows. */
 function drawNumberLine(canvas: Canvas, rect: Rect, job: Job): number {
     const { x, y } = rect;
-    const { share, speed } = job;
-    const start =
-        share === null
-            ? x
-            : canvas.text(x, y, `${Math.floor(share * 100)}%`, {
-                  color: 'accent',
-                  bold: true,
-              }) + 2;
+    const { speed } = job;
+    const number = mainNumber(job);
+    const start = number
+        ? canvas.text(x, y, number, {
+              color: job.state === 'starting' ? 'warn' : 'accent',
+              bold: true,
+          }) + 2
+        : x;
     const next = canvas.text(start, y, headline(job), { bold: true });
-    const amount = amountText(job);
-    if (amount) canvas.text(next + 3, y, amount, { color: 'soft' });
-    canvas.textRight(
-        x + rect.width,
-        y,
+    const right =
         speed > 0
             ? `${formatSize(speed)}/s`
-            : formatDuration(Date.now() - job.startedAt),
-        { color: 'muted' },
-    );
+            : formatDuration(Date.now() - job.startedAt);
+    const amount = amountText(job);
+    const room = x + rect.width - next - 3 - length(right) - 2;
+    if (amount && length(amount) <= room) {
+        canvas.text(next + 3, y, amount, { color: 'soft' });
+    }
+    // the time off is there already.
+    if (job.state !== 'starting') {
+        canvas.textRight(x + rect.width, y, right, { color: 'muted' });
+    }
     return y + 2;
 }
 
@@ -169,8 +187,9 @@ function drawSteps(canvas: Canvas, { x, y, width }: Rect, steps: Step[]): void {
     }
 }
 
+/** The map, in grey while sizes are only expected. */
 function drawVolumesPanel(canvas: Canvas, rect: Rect, job: Job): void {
-    const { sizes, done, command } = job;
+    const { sizes, expected, done, command } = job;
     const finished = [...sizes].filter(
         ([volume, size]) => (done.get(volume) ?? 0) >= size,
     ).length;
@@ -179,15 +198,12 @@ function drawVolumesPanel(canvas: Canvas, rect: Rect, job: Job): void {
             ? `${finished} of ${sizes.size} ${command === 'restore' ? 'restored' : 'saved'}`
             : undefined,
     });
-    if (sizes.size) {
+    const known = sizes.size ? sizes : expected;
+    if (known.size) {
         // the map has its own rows of labels, so it needs no empty one.
-        const extra = canvas.size === 'small' ? 0 : 1;
-        drawMovingMap(
-            canvas,
-            { ...inner, y: inner.y - extra, height: inner.height + extra },
-            sizes,
-            done,
-        );
+        const y = rect.y + 1;
+        const map = { ...inner, y, height: rect.height - 2 };
+        drawMovingMap(canvas, map, known, done);
         return;
     }
     canvas.paragraph(
@@ -199,19 +215,17 @@ function drawVolumesPanel(canvas: Canvas, rect: Rect, job: Job): void {
     );
 }
 
-/** The speed & the last log lines. Small windows only have room for the log. */
-function drawLower(canvas: Canvas, rect: Rect, job: Job): void {
-    const half =
-        canvas.size === 'small' ? -1 : Math.floor((rect.width - 1) / 2);
-    if (half > 0) {
-        const inner = canvas.panel({ ...rect, width: half }, 'Speed', {
-            right: job.speed > 0 ? `${formatSize(job.speed)}/s` : undefined,
-        });
-        canvas.graph(inner, job.speeds, 'accentArea');
-    }
-    drawLastLog(
-        canvas,
-        { ...rect, x: rect.x + half + 1, width: rect.width - half - 1 },
-        job.log,
+/** The newest warnings in full, above everything that moves. Returns the row after them. */
+export function drawWarnings(
+    canvas: Canvas,
+    rect: Rect,
+    { log }: Job,
+    most: number,
+): number {
+    const warnings = log.filter(({ isWarning }) => isWarning).slice(-most);
+    const y = warnings.reduce(
+        (row, { text }) => drawNote(canvas, below(rect, row), '!', text),
+        rect.y,
     );
+    return y > rect.y && canvas.size !== 'small' ? y + 1 : y;
 }

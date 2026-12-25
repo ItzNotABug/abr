@@ -7,7 +7,7 @@ import {
     type OptimizedBuffer,
 } from '@opentui/core';
 import * as os from 'node:os';
-import { Canvas, length, type Rect } from './canvas';
+import { Canvas, columns, length, type Rect } from './canvas';
 import { createTheme, type Color, type Theme } from './theme';
 
 /** What a key does, e.g. `{ key: 'Enter', action: 'go' }`. */
@@ -27,7 +27,7 @@ export interface Status {
 
 /** What the window shows. It's drawn again after each key & a few times a second. */
 export interface Screen {
-    /** The task in the strip. Without one, the screen draws the whole window but the keys. */
+    /** The task in the strip, up to the server's name. Without one, the screen draws the whole window but the keys. */
     title?: string;
     status?(): Status;
     draw(canvas: Canvas, body: Rect): void;
@@ -41,16 +41,6 @@ export interface Screen {
 }
 
 const smallest = { width: 80, height: 24 };
-/** Longer lines are hard to follow. */
-const widest = 160;
-/** Keys that work wherever they make sense, for `?`. */
-const commonKeys: Hint[] = [
-    { key: '↑↓ J K', action: 'choose' },
-    { key: 'Home End', action: 'first and last' },
-    { key: 'Enter', action: 'continue' },
-    { key: 'Esc', action: 'one step back, never quits' },
-    { key: 'Ctrl+C', action: 'stop, everywhere' },
-];
 
 /** This server's name, up to the first dot. */
 export const serverName = os.hostname().split('.')[0] ?? '';
@@ -66,7 +56,8 @@ export class Window {
     /** Works on every screen, also while a field is open. */
     onCtrlC = (): void => {};
 
-    private constructor(private readonly renderer: CliRenderer) {
+    /** @param renderer for tests, everything else uses {@link open}. */
+    constructor(private readonly renderer: CliRenderer) {
         this.#theme = createTheme(renderer.themeMode);
         renderer.on('theme_mode', (mode) => {
             this.#theme = createTheme(mode);
@@ -195,7 +186,7 @@ export class Window {
 
     #draw(canvas: Canvas): void {
         const { width, height } = canvas;
-        canvas.fill({ x: 0, y: 0, width, height }, 'base');
+        canvas.clear();
         if (!this.#screen) return;
         if (width < smallest.width || height < smallest.height) {
             canvas.paragraph(
@@ -211,7 +202,7 @@ export class Window {
         this.#screen.draw(canvas, {
             x: 1,
             y: top,
-            width: Math.min(width, widest) - 2,
+            width: width - 2,
             height: height - top - 2,
         });
         if (this.#isHelpOpen) drawHelp(canvas, this.#screen.hints());
@@ -224,7 +215,7 @@ export class Window {
             : (this.#screen?.hints() ?? []);
         let x = 1;
         for (const { key, action } of hints) {
-            x = canvas.text(x, canvas.height - 1, ` ${key} `, { on: 'raised' });
+            x = drawKey(canvas, x, canvas.height - 1, key);
             x = canvas.text(x + 1, canvas.height - 1, action, {
                 color: 'muted',
             });
@@ -247,44 +238,51 @@ class Surface extends Renderable {
     }
 }
 
+/** What's done on which server, & what Appwrite is doing. The usual accident is the wrong terminal tab. */
 function drawStrip(canvas: Canvas, title: string, status?: Status): void {
-    const on: Color = status?.alert ? 'warnArea' : 'raised';
-    const color: Color = status?.alert ? 'onWarn' : 'text';
-    canvas.fill({ x: 0, y: 0, width: canvas.width, height: 1 }, on);
+    const isAlert = status?.alert ?? false;
+    const on: Color = isAlert ? 'warnArea' : 'raised';
+    const color: Color = isAlert ? 'onWarn' : 'text';
+    canvas.fillRow(0, on);
     canvas.text(1, 0, 'ABR', {
         on,
         bold: true,
-        color: status?.alert ? 'onWarn' : 'accent',
+        color: isAlert ? 'onWarn' : 'accent',
     });
-    canvas.text(6, 0, title, { on, color, bold: true });
     const end = canvas.width - 1;
-    canvas.textRight(end, 0, serverName, {
-        on,
-        color: status?.alert ? 'onWarn' : 'muted',
-    });
+    const name = canvas.text(6, 0, title, { on, color }) + 1;
+    // the status matters more than the end of a long name.
+    const room = end - name - (status ? length(status.text) + 5 : 0);
+    const x =
+        canvas.text(name, 0, serverName, {
+            on,
+            color,
+            bold: true,
+            max: Math.max(8, room),
+        }) + 3;
     if (!status) return;
-    const x = canvas.size === 'small' ? 18 : 24;
     canvas.text(x, 0, status.mark, {
         on,
-        color: status.alert ? 'onWarn' : status.color,
+        color: isAlert ? 'onWarn' : status.color,
     });
-    canvas.text(x + 2, 0, status.text, {
-        on,
-        color,
-        bold: Boolean(status.alert),
-        max: end - length(serverName) - 2 - (x + 2),
-    });
+    canvas.text(x + 2, 0, status.text, { on, color, max: end - x - 2 });
 }
 
+/** The keys that work on this screen, also those without room at the bottom. */
 function drawHelp(canvas: Canvas, hints: Hint[]): void {
-    const names = new Set(hints.map(({ action }) => action));
-    const keys = [
-        ...hints.filter(({ key }) => !['↑↓', '?'].includes(key)),
-        ...commonKeys.filter(
-            ({ key, action }) =>
-                !names.has(action) && !hints.some((hint) => hint.key === key),
-        ),
-    ];
+    const keys = hints.flatMap((hint) =>
+        hint.key === '?'
+            ? []
+            : hint.key === '↑↓'
+              ? [
+                    { key: '↑↓ J K', action: 'choose' },
+                    { key: 'Home End', action: 'first and last' },
+                ]
+              : [hint],
+    );
+    if (!hints.some(({ key }) => key === 'Ctrl+C')) {
+        keys.push({ key: 'Ctrl+C', action: 'stop' });
+    }
     const rect: Rect = {
         x: Math.floor((canvas.width - 52) / 2),
         y: Math.floor((canvas.height - keys.length - 4) / 2),
@@ -295,9 +293,39 @@ function drawHelp(canvas: Canvas, hints: Hint[]): void {
     canvas.panel(rect, 'All keys');
     keys.forEach(({ key, action }, i) => {
         const y = rect.y + 2 + i;
-        canvas.text(rect.x + 3, y, key);
+        drawKey(canvas, rect.x + 3, y, key);
         canvas.text(rect.x + 15, y, action, { color: 'muted', max: 34 });
     });
+}
+
+/** A key, the same everywhere. Returns the column after it. */
+export function drawKey(
+    canvas: Canvas,
+    x: number,
+    y: number,
+    key: string,
+): number {
+    return canvas.text(x, y, ` ${key} `, { on: 'raised' });
+}
+
+/**
+ * Draws the question before on the left, as it was. Returns the room for the next one, on the right.
+ * Without one before, that's the middle.
+ */
+export function drawBeside(
+    canvas: Canvas,
+    body: Rect,
+    behind: Screen | null,
+): Rect {
+    if (!behind) {
+        const width = Math.min(body.width, 76);
+        const x = body.x + Math.floor((body.width - width) / 2);
+        return { ...body, x, width };
+    }
+    behind.draw(canvas, body);
+    const [, right] = columns(canvas, body);
+    canvas.fill(right, 'base');
+    return { ...right, width: Math.min(right.width, 76) };
 }
 
 function isPrintable(sequence: string): boolean {

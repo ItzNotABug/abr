@@ -12,6 +12,7 @@ import type { BackupChoice, CommandName, Report, Ui } from './ui';
 
 /** Lines of text for scripts, cron & pipes. Nobody can answer, so every question names the option that does. */
 export class PlainUi implements Ui {
+    #command: CommandName | null = null;
     #steps: string[] = [];
     #current = 0;
     #startedAt = 0;
@@ -76,6 +77,10 @@ export class PlainUi implements Ui {
     }
 
     begin(command: CommandName): void {
+        this.#finishStep();
+        // a restore begins twice: with the check, & after the question.
+        if (command === this.#command) return;
+        this.#command = command;
         print(
             { backup: 'Backup', restore: 'Restore', share: 'Share' }[command],
         );
@@ -147,10 +152,11 @@ export class PlainUi implements Ui {
         if (command) print(`${command.purpose}\n${command.line}`);
     }
 
-    async showError(error: unknown): Promise<void> {
+    async showError(error: unknown): Promise<false> {
         const { message, nextStep } = describe(error);
         console.error(`Error: ${message}`);
         if (nextStep) console.error(nextStep);
+        return false;
     }
 
     close(): void {}

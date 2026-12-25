@@ -1,56 +1,72 @@
+import type { BackupFile } from '../../../archive/library';
 import type { Shortage } from '../../../docker/disk';
 import { formatSize } from '../../../format';
+import { tasks } from '../../text';
+import { below } from '../canvas';
 import { Choice } from '../choice';
-import { drawFacts, drawOptions } from '../panels';
-import type { Screen, Status } from '../window';
+import { drawBackups, drawFacts, drawOptions } from '../panels';
+import { drawBeside, type Screen, type Status } from '../window';
 
-const stop = {
-    label: 'Stop',
-    detail: 'Free some space first. Nothing was changed.',
-};
+const stop = { label: 'Stop', detail: 'Free some space first.' };
 const goOn = {
     label: 'Try it anyway',
-    detail: 'A full disk can stop Appwrite from saving data.',
+    detail: 'A full disk can stop Appwrite.',
 };
 
-/** A backup that may not fit. */
+/**
+ * A backup that may not fit.
+ *
+ * @param behind the question before, which stays on the left.
+ */
 export function spaceScreen(
     { need, free }: Shortage,
+    backups: BackupFile[],
+    behind: Screen | null,
     status: () => Status,
     onAnswer: (goesOn: boolean) => void,
 ): Screen {
     const choice = new Choice([stop, goOn]);
     return {
-        title: 'Back up',
+        title: tasks.backup,
         status,
         draw(canvas, body) {
-            const width = Math.min(body.width, 76);
+            const rect = drawBeside(canvas, body, behind);
             const isSmall = canvas.size === 'small';
             const upper = canvas.panel(
-                { ...body, width, height: isSmall ? 8 : 9 },
+                { ...rect, height: isSmall ? 7 : 9 },
                 'The backup may not fit',
                 { color: 'warn', titleColor: 'warn' },
             );
             canvas.bar(upper.x, upper.y, upper.width, free / need, 'warnArea');
-            drawFacts(canvas, { ...upper, y: upper.y + 2 }, [
-                { label: 'Free', value: formatSize(free) },
-                { label: 'Needed', value: `up to ${formatSize(need)}` },
-                {
-                    label: '',
-                    value: 'It gets compressed, so it may still fit.',
-                    color: 'muted',
-                },
-            ]);
-            const lower = canvas.panel(
-                {
-                    ...body,
-                    y: body.y + (isSmall ? 8 : 9),
-                    width,
-                    height: isSmall ? 7 : 8,
-                },
-                'What now?',
+            const y = drawFacts(
+                canvas,
+                below(upper, upper.y + (isSmall ? 1 : 2)),
+                [
+                    { label: 'Free', value: formatSize(free) },
+                    { label: 'Needed', value: `up to ${formatSize(need)}` },
+                ],
             );
-            drawOptions(canvas, lower, choice);
+            canvas.paragraph(below(upper, y), 'Compressed, it may still fit.', {
+                color: 'muted',
+            });
+
+            const middle = below(rect, rect.y + (isSmall ? 7 : 9));
+            const height = isSmall ? 7 : 8;
+            drawOptions(
+                canvas,
+                canvas.panel({ ...middle, height }, 'What now?'),
+                choice,
+            );
+
+            // the next thing one does is to delete one of these.
+            const lower = below(rect, middle.y + height);
+            if (!backups.length || lower.height < 4) return;
+            const list = { ...lower, height: Math.min(lower.height, 11) };
+            drawBackups(
+                canvas,
+                canvas.panel(list, 'Your oldest backups'),
+                [...backups].reverse(),
+            );
         },
         hints: () => [
             { key: '↑↓', action: 'choose' },

@@ -153,7 +153,8 @@ describe('what goes into a backup', () => {
         fs.writeFileSync(path.join(dir, 'clickhouse-init.sh'), '');
         fs.writeFileSync(path.join(dir, 'docker-compose.override.yml'), '');
         fs.mkdirSync(path.join(dir, 'data'));
-        const outside = path.join(os.tmpdir());
+        // not the system's temporary folder: on Linux that's `/tmp`, which ABR leaves out.
+        const outside = '/usr';
         const input = config({
             mariadb: {
                 ...mariadb,

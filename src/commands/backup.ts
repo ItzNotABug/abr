@@ -1,0 +1,121 @@
+import { readInstall, type Install } from '../appwrite/install';
+import { listPartials } from '../archive/library';
+import { createBackup, type BackupResult } from '../backup/backup';
+import { checkSpace } from '../backup/space';
+import { backupTypes, type BackupType } from '../backup/types';
+import { requireDocker } from '../docker/docker';
+import { acquireLock } from '../docker/lock';
+import { leftoverVolumes } from '../docker/temporary';
+import { formatDuration, formatSize } from '../format';
+import { Cancelled, type Overview, type Report, type Ui } from '../ui/ui';
+import { passphraseVariable, type Context } from './context';
+import { copyCommand } from './copy';
+import { measureInstall, readOverview, whileMeasuring } from './overview';
+
+export interface BackupCommand {
+    type?: BackupType['id'];
+    encrypt?: boolean;
+    /** Goes ahead even if the disk may be too small. */
+    yes?: boolean;
+}
+
+/** `abr backup`: asks for what the options leave open, then makes the backup. */
+export async function backup(
+    options: BackupCommand,
+    context: Context,
+    known?: Overview,
+): Promise<Report> {
+    const { ui, interrupt } = context;
+    await requireDocker();
+    await acquireLock();
+    const install = await readInstall();
+
+    const overview = known ?? (await readOverview());
+    const { type, encrypt } = await whileMeasuring(overview, context, () =>
+        ui.chooseBackup(
+            {
+                type: backupTypes.find(({ id }) => id === options.type),
+                encrypt: options.encrypt,
+            },
+            overview,
+        ),
+    );
+    // before Appwrite is paused or stopped.
+    const passphrase = encrypt
+        ? (passphraseVariable() ?? (await ui.askPassphrase('encrypt')))
+        : null;
+
+    ui.begin('backup');
+    ui.plan(['Measure']);
+    ui.next();
+    await warnLeftovers(ui);
+    const startedAt = Date.now();
+    const measured = await measureInstall(install, interrupt.signal);
+    const shortage = checkSpace(measured, install.databases, type);
+    if (shortage && !options.yes && !(await ui.confirmSpace(shortage))) {
+        throw new Cancelled();
+    }
+
+    const result = await createBackup({
+        install,
+        measure: measured,
+        type,
+        passphrase,
+        interrupt,
+        progress: ui,
+    });
+    return report(result, install, Date.now() - startedAt);
+}
+
+/** Tells about what killed runs left behind. Not removed, as nobody knows whether it's still needed. */
+async function warnLeftovers(ui: Ui): Promise<void> {
+    const volumes = await leftoverVolumes();
+    if (volumes.length) {
+        ui.warn(
+            `An interrupted backup left copies of databases. Remove them with "docker volume rm ${volumes.join(' ')}".`,
+        );
+    }
+    const partials = listPartials();
+    if (partials.length) {
+        ui.warn(
+            `An interrupted backup left unfinished files in backups/. Delete them: ${partials.join(', ')}.`,
+        );
+    }
+}
+
+function report(
+    { file, downtime, answers }: BackupResult,
+    { notCovered }: Install,
+    took: number,
+): Report {
+    return {
+        title: !answers
+            ? 'Backup complete, but Appwrite doesn’t answer yet'
+            : notCovered.length
+              ? 'Backup complete, but something isn’t in it'
+              : downtime
+                ? `Backup complete, Appwrite was off for ${formatDuration(downtime)}`
+                : 'Backup complete, Appwrite was never off',
+        failed: !answers,
+        facts: [
+            ['File', file.path],
+            [
+                'Size',
+                `${formatSize(file.size)}, ${file.encrypted ? 'encrypted' : 'not encrypted'}`,
+            ],
+            ['Took', formatDuration(took)],
+        ],
+        notes: [
+            ...(answers
+                ? []
+                : [
+                      'Look at "docker compose logs appwrite" in the appwrite folder.',
+                  ]),
+            ...(notCovered.length
+                ? [`Not in the backup: ${notCovered.join('; ')}.`]
+                : []),
+        ],
+        command: copyCommand(file),
+        saved: file,
+    };
+}

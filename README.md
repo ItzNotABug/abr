@@ -8,20 +8,22 @@
 ![GitHub Release](https://img.shields.io/github/v/release/ItzNotABug/abr)
 ![Source CI](https://img.shields.io/github/actions/workflow/status/ItzNotABug/abr/source-ci.yaml?label=source-build)
 ![NPM Downloads](https://img.shields.io/npm/dm/@itznotabug/abr)
-![Node.js](https://img.shields.io/badge/Node.js-brightgreen?style=flat&logo=node.js&logoColor=white)
+![Bun](https://img.shields.io/badge/Bun-black?style=flat&logo=bun&logoColor=white)
 ![Appwrite](https://img.shields.io/badge/Appwrite-FD366E?style=flat&logo=appwrite&logoColor=white)
 
 A CLI to back up, restore and share your self-hosted Appwrite instance.
 
-Works with Appwrite 1.8.x and 1.9.x, on MariaDB or MongoDB.
+Works with Appwrite 1.8 and later, on MariaDB, MongoDB or PostgreSQL, with or without ClickHouse.
 
 ## Installation
 
-You'll need Node.js 20.5+ and Docker with Compose. This README is for the beta:
+You'll need Docker with Compose, on 64-bit Linux (not Alpine) or a Mac with Apple silicon. This README is for the beta:
 
 ```shell
 npm install -g @itznotabug/abr@beta
 ```
+
+npm is only needed to install it. ABR is one program that runs without Node.js.
 
 ## Usage
 
@@ -35,60 +37,92 @@ parent_directory <= run abr here
 └── backups
 ```
 
-| Command                | What it does                                          |
-|------------------------|-------------------------------------------------------|
-| `abr backup`           | Create a backup. You pick the type.                   |
-| `abr backup --encrypt` | Same, but encrypted with a passphrase.                |
-| `abr restore`          | Pick a backup and replace the current install with it. |
-| `abr share`            | Share an encrypted backup through a temporary link.   |
+| Command       | What it does                                                         |
+|---------------|----------------------------------------------------------------------|
+| `abr`         | Shows what's installed, your backups, and what you can do.           |
+| `abr backup`  | Creates a backup. You pick the type and whether it's encrypted.      |
+| `abr restore` | Replaces the current install with a backup.                          |
+| `abr share`   | Shares an encrypted backup through a temporary link.                 |
+
+Every question has an option for scripts, see `abr --help`. ABR exits with 0 only if everything worked.
 
 ## Backup Types
 
-| Type     | Appwrite during the backup | Database                                       |
-|----------|----------------------------|------------------------------------------------|
-| Hot      | Keeps running              | `mariadb-backup` snapshot or `mongodump --oplog` |
-| Semi-hot | Paused                     | Volume copy                                    |
-| Cold     | Stopped, then restarted    | Volume copy                                    |
+| Type       | Appwrite meanwhile | Good to know                                                              |
+|------------|--------------------|---------------------------------------------------------------------------|
+| `hot`      | Keeps running      | Each database as of one moment. Files added or deleted meanwhile may be missing. |
+| `semi-hot` | Is paused          | Files and databases match exactly. Requests wait until it's done.         |
+| `cold`     | Is stopped         | Like semi-hot, and databases are closed cleanly. Best before an upgrade.  |
 
-- Hot needs a running database. Files are copied while Appwrite is live, so uploads made during the backup may not
-  match the database.
-- If the install is already stopped and should stay that way, use semi-hot. Cold starts it again afterwards.
-- A backup has Appwrite's volumes, `.env`, `docker-compose.yml` and any files the database mounts from `appwrite`.
-- It leaves out the `appwrite-models` cache, which gets downloaded again, and volumes you added yourself. ABR warns you
-  about those.
+- A hot backup dumps the databases, and only counts as complete once every table is in it.
+- If the install is already stopped and should stay that way, use semi-hot.
+
+What's in a backup:
+
+- Appwrite's volumes, and every file directly in the `appwrite` folder up to 10 MB. That includes `.env`, all Compose
+  files there, and whatever they load.
+- Not in it: caches, downloaded AI models and ClickHouse's own logs. Appwrite makes or downloads them again.
+- Also not in it: folders inside of `appwrite`, and volumes you added yourself. ABR names them before and after a backup.
+
+## Scheduled Backups
+
+Put the passphrase into a file that only root can read:
+
+```shell
+sudo sh -c 'umask 077; cat > /root/.abr-passphrase' # type it, then press Enter and Ctrl+D
+```
+
+Then add this with `sudo crontab -e`, with your own folder in place of `/root`. It makes a backup every night at 3:
+
+```cron
+PATH=/usr/local/bin:/usr/bin:/bin
+0 3 * * * cd /root && ABR_GPG_PASSPHRASE="$(cat /root/.abr-passphrase)" abr backup --type hot --encrypt >> /var/log/abr.log 2>&1
+```
+
+ABR never deletes old backups, so remove those you don't need. Keep a copy of the passphrase and of some backups on another
+computer.
 
 ## Restoring
 
-`abr restore` reads the whole backup first, shows what it will remove and asks before touching anything.\
-It then removes the install's containers, volumes and `appwrite` folder, so Appwrite is down until the restore finishes.
+`abr restore` reads the whole backup first, and checks that Appwrite can start with it. Then it shows what it's going to
+replace, and asks for the server's name. Nothing changes before that.
+
+Appwrite is off until the restore is done. Its volumes are replaced, and the `appwrite` folder is kept as
+`appwrite-old-<time>`. If a restore is interrupted, run it again.
+
+Backups made by older versions of ABR still restore. They hold less, and ABR says what's missing.
 
 Moved to a new domain? Update `.env`, then run `docker compose up -d` in `appwrite`.
 
 ## Encryption
 
-`abr backup --encrypt` asks for a passphrase, or takes it from `ABR_GPG_PASSPHRASE`. If you lose it, the backup can't be
-recovered.\
-`abr restore` asks for it the same way, or you can decrypt the file yourself with `gpg -d`.
+ABR asks for a passphrase, or takes it from `ABR_GPG_PASSPHRASE`. If you lose it, the backup can't be recovered.
+
+To open a backup without ABR:
+
+```shell
+gpg -d backup.tar.zst.gpg | zstd -d | tar -x
+```
 
 ## Sharing
 
 `abr share` serves an encrypted backup through a [Cloudflare Quick Tunnel](https://try.cloudflare.com). No account,
-domain or Docker needed.
+domain or open port needed.
 
 ```shell
 abr share --expires 1h # 15m by default, up to 24h
 ```
 
-You get a link, a password (shown only once) and the backup's SHA-256. The link opens a page with a download button and
-`curl`, checksum and restore commands. Press `Ctrl+C` to stop sharing early.
+You get a link, a password and the backup's SHA-256. The link opens a page with a download button and commands for the
+terminal. Press `Ctrl+C` to stop sharing early.
 
-Only encrypted backups can be shared, because Cloudflare can read traffic through its tunnel. Send the password and
-passphrase separately from the link.
+Only encrypted backups can be shared, because Cloudflare can read traffic through its tunnel. Send the password and the
+passphrase another way than the link.
 
 ## Limitations
 
-- Backups ask for their type in a terminal, so you can't schedule them yet.
 - Only the default `appwrite` Compose project works.
+- Appwrite 1.9 keeps PostgreSQL's data outside of its volume, so ABR can't back that up. Upgrade Appwrite first.
 - ABR is tested on standard Docker setups. Portainer, Coolify and similar tools may behave differently.
 
 ## Support the Project

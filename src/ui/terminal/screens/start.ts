@@ -13,6 +13,7 @@ import {
     drawFacts,
     drawHistory,
     drawHistoryAxis,
+    drawSizes,
     drawOptions,
     drawVolumes,
     type Fact,
@@ -23,6 +24,9 @@ import { serverName, type Screen } from '../window';
 interface CommandOption extends Option {
     command: CommandName;
 }
+
+/** How tall the sizes of the last weeks are, in large windows. */
+const sizeRows = 4;
 
 const week = 7 * 24 * 60 * 60 * 1000;
 
@@ -45,7 +49,13 @@ export function startScreen(
             const right = Math.min(width, 160) - left - 3;
             const upper = { small: 10, medium: 12, large: 15 }[size];
             // the history or the facts, with their frame. A tall window doesn't stretch them.
-            const content = Math.max(3 + overview.backups.length, 7) + 3;
+            const { history, facts } = {
+                small: { history: 0, facts: 7 },
+                medium: { history: 3, facts: 7 },
+                large: { history: sizeRows + 2, facts: 9 },
+            }[size];
+            const content =
+                Math.max(history + overview.backups.length, facts) + 3;
             const lower = Math.min(height - 2 - top - upper, content);
             const at = (column: number, row: number): Rect => ({
                 x: column ? left + 2 : 1,
@@ -249,11 +259,14 @@ function drawBackupsPanel(
         return;
     }
     const isSmall = canvas.size === 'small';
-    const above = isSmall ? 0 : 3;
-    if (!isSmall) {
+    const rows = canvas.size === 'large' ? sizeRows : 1;
+    const above = isSmall ? 0 : rows + 2;
+    if (canvas.size === 'large') {
+        drawSizes(canvas, { ...inner, height: rows }, backups);
+    } else if (!isSmall) {
         drawHistory(canvas, inner.x, inner.y, backups);
-        drawHistoryAxis(canvas, inner.x, inner.y + 1);
     }
+    if (!isSmall) drawHistoryAxis(canvas, inner.x, inner.y + rows);
     drawBackups(
         canvas,
         { ...inner, y: inner.y + above, height: inner.height - above },
@@ -274,6 +287,7 @@ const drawPreview: Record<CommandName, Preview> = {
         if (!install) return;
         const { volumes, databases } = install;
         const isSmall = canvas.size === 'small';
+        const isLarge = canvas.size === 'large';
         const bytes = measure && sum(measure.sizes.values());
         drawVolumes(
             canvas,
@@ -317,31 +331,48 @@ const drawPreview: Record<CommandName, Preview> = {
                 : [
                       {
                           label: 'Left out',
-                          value: 'caches & ClickHouse’s own logs',
+                          value: 'caches and ClickHouse’s own logs',
                       },
                   ]),
+            ...(isLarge
+                ? [
+                      {
+                          label: 'Steps',
+                          value: [
+                              ...databases.map(
+                                  ({ engine }) =>
+                                      `${engine.dump ? 'dump' : 'snapshot'} ${engine.name}`,
+                              ),
+                              'write the file',
+                          ].join(', '),
+                      },
+                  ]
+                : []),
         ];
         const row = drawFacts(canvas, inner, facts);
         if (!measure) return;
         const shortage = hot && checkSpace(measure, databases, hot);
         const { free, size: all } = measure.folder;
         const y = isSmall ? row : row + 1;
-        const width = Math.min(inner.width - 12, 40);
+        const width = Math.min(inner.width - 12, isLarge ? 60 : 40);
+        const height = isLarge ? 2 : 1;
         canvas.text(inner.x, y, 'Disk', { color: 'muted' });
         const used = Math.floor(((all - free) / all) * width);
         // what the backup adds, at least a cell so that it shows.
         const added = size ? Math.max(1, Math.round((size / all) * width)) : 0;
-        canvas.bar(
-            inner.x + 12,
-            y,
-            width,
-            (used + added) / width,
-            shortage ? 'warnArea' : 'accentArea',
-        );
-        canvas.bar(inner.x + 12, y, used, 1, 'other');
+        for (let row = y; row < y + height; row++) {
+            canvas.bar(
+                inner.x + 12,
+                row,
+                width,
+                (used + added) / width,
+                shortage ? 'warnArea' : 'accentArea',
+            );
+            canvas.bar(inner.x + 12, row, used, 1, 'other');
+        }
         canvas.text(
             inner.x + 12,
-            y + 1,
+            y + height,
             size
                 ? `${isSmall ? '' : `${formatSize(free)} free, `}${formatSize(Math.max(0, free - size))} ${isSmall ? 'free ' : ''}after it`
                 : `${formatSize(free)} free`,

@@ -41,6 +41,6 @@ test('changed services are named', () => {
     );
     expect(compareServices(null, ['appwrite'])).toBe(null);
     expect(compareServices(['appwrite', 'mine'], ['appwrite', 'geo'])).toBe(
-        'Unlike before, Appwrite also starts geo & doesn’t start mine. That’s how the backup’s Compose files have it.',
+        'Unlike before, Appwrite also starts geo and doesn’t start mine. That’s how the backup’s Compose files have it.',
     );
 });

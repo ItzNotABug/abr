@@ -6,6 +6,7 @@ import {
     lostChanges,
     lostForGood,
     missesOverride,
+    plural,
     noOverride,
     volumeLabel,
 } from '../../text';
@@ -94,17 +95,18 @@ export function confirmScreen(
                 drawTimeLine(canvas, { ...rect, y }, file.createdAt, lost);
                 y += isSmall ? 2 : 3;
             }
-            const lowest = rect.y + rect.height - 6;
+            const answersHeight = canvas.size === 'large' ? 8 : 6;
+            const lowest = rect.y + rect.height - answersHeight;
             const end = drawFacts(
                 canvas,
                 { ...rect, y, height: lowest - y },
-                facts(plan, deletes),
+                facts(plan, deletes, canvas.size === 'large'),
             );
             // right below the facts, also in a tall window.
             const answers = Math.min(lowest, end + 1);
             drawAnswers(
                 canvas,
-                { ...rect, y: answers, height: 6 },
+                { ...rect, y: answers, height: answersHeight },
                 choice,
                 deletes,
                 isTyping() ? typed : null,
@@ -255,8 +257,10 @@ function drawTimeLine(
     });
 }
 
-function facts(plan: RestorePlan, deletes: boolean): Fact[] {
-    const last = plan.file.details?.restoreDowntime;
+function facts(plan: RestorePlan, deletes: boolean, hasRoom: boolean): Fact[] {
+    const { file, contents } = plan;
+    const version = file.details?.appwrite;
+    const last = file.details?.restoreDowntime;
     return [
         ...lostForGood(plan).map((lost) => ({
             label: 'Lost',
@@ -272,6 +276,18 @@ function facts(plan: RestorePlan, deletes: boolean): Fact[] {
               ]
             : []),
         ...keptFacts(plan).map(([label, value]) => ({ label, value })),
+        ...(hasRoom
+            ? [
+                  {
+                      label: 'Put back',
+                      value: `${version ? `Appwrite ${version}, ` : ''}${plural(contents.volumes.size, 'volume')} and ${plural(contents.files.length, 'file')}`,
+                  },
+                  {
+                      label: 'Checked',
+                      value: 'ABR read the whole backup, nothing in it is damaged',
+                  },
+              ]
+            : []),
         ...(missesOverride(plan)
             ? [{ label: 'Missing', value: noOverride, color: 'warn' as const }]
             : []),
@@ -293,31 +309,43 @@ function drawAnswers(
     );
     const x = rect.x + 2;
     const width = rect.width - 4;
+    // each answer with its explanation below it, or next to it.
+    const isTall = canvas.size === 'large';
     choice.items.forEach((item, i) => {
-        const y = rect.y + 1 + i * 2;
+        const y = rect.y + 1 + i * (isTall ? 3 : 2);
+        const below = isTall ? y + 1 : y;
         const isSelected = item === choice.selected;
         const on: Color = isSelected ? 'raised' : 'base';
         if (isSelected) {
-            canvas.fill({ x, y, width, height: 1 }, on);
-            canvas.text(x, y, '▌', { on, color: deletes ? 'warn' : 'accent' });
+            canvas.fill({ x, y, width, height: below - y + 1 }, on);
+            for (let row = y; row <= below; row++) {
+                canvas.text(x, row, '▌', {
+                    on,
+                    color: deletes ? 'warn' : 'accent',
+                });
+            }
         }
         canvas.text(x + 2, y, item.label, { on, bold: isSelected });
-        const end = canvas.text(x + 30, y, item.detail, {
+        const end = canvas.text(x + (isTall ? 2 : 30), below, item.detail, {
             on,
             color: isSelected ? 'soft' : 'muted',
         });
         if (item.answer !== 'restore' || typed === null) return;
-        const cursor = canvas.text(end + 1, y, typed, {
+        const cursor = canvas.text(end + 1, below, typed, {
             on,
             bold: true,
             max: Math.max(0, x + width - end - 2),
         });
-        canvas.text(cursor, y, '▏', { on, color: 'warn' });
+        canvas.text(cursor, below, '▏', { on, color: 'warn' });
     });
     if (problem) {
         drawNote(
             canvas,
-            { x: x + 30, y: rect.y + 4, width: width - 30 },
+            {
+                x: x + (isTall ? 2 : 30),
+                y: rect.y + (isTall ? 6 : 4),
+                width: width - 30,
+            },
             '!',
             problem,
             { color: 'warn' },

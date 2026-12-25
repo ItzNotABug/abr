@@ -199,7 +199,7 @@ export function compareServices(
         ...(gone ? [`doesn’t start ${gone}`] : []),
     ];
     return changes.length
-        ? `Unlike before, Appwrite ${changes.join(' & ')}. That’s how the backup’s Compose files have it.`
+        ? `Unlike before, Appwrite ${changes.join(' and ')}. That’s how the backup’s Compose files have it.`
         : null;
 }
 

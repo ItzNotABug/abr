@@ -129,6 +129,24 @@ export function drawBackups(
 
 const daysShown = 28;
 
+/** The size of the newest backup of each day, over the last four weeks. Shows gaps & how backups grow. */
+export function drawSizes(
+    canvas: Canvas,
+    { x, y, height }: Pick<Rect, 'x' | 'y' | 'height'>,
+    backups: readonly BackupFile[],
+): void {
+    const sizes = new Array<number>(daysShown).fill(0);
+    // the newest come first, so they go over the older ones of a day.
+    for (const { createdAt, size } of [...backups].reverse()) {
+        const day = createdAt ? calendarDaysSince(createdAt) : -1;
+        if (day in sizes) sizes[daysShown - 1 - day] = size;
+    }
+    canvas.graph({ x, y, width: daysShown, height }, sizes, 'soft');
+    sizes.forEach((size, i) => {
+        if (!size) canvas.text(x + i, y + height - 1, '·', { color: 'muted' });
+    });
+}
+
 /** A cell per day of the last four weeks. The gaps are the message. */
 export function drawHistory(
     canvas: Canvas,
@@ -183,7 +201,10 @@ export function drawVolumes(
 ): void {
     const size = (volume: string) => sizes?.get(volume) ?? 0;
     const sorted = [...volumes].sort((a, b) => size(b) - size(a));
-    const alone = sorted.slice(0, sorted.length > height ? height - 1 : height);
+    // what the last column means goes below it.
+    const showsGrowth = canvas.size === 'large' && sizes && before;
+    const rows = showsGrowth ? height - 1 : height;
+    const alone = sorted.slice(0, sorted.length > rows ? rows - 1 : rows);
     const rest = sorted.slice(alone.length);
     const total = sum(sorted.map(size)) || 1;
     const largest = size(sorted[0] ?? '') || 1;
@@ -199,11 +220,6 @@ export function drawVolumes(
             color: 'muted',
         });
     };
-    if (growthWidth && sizes && before) {
-        canvas.textRight(x + width, y - 1, 'since the last backup', {
-            color: 'muted',
-        });
-    }
     alone.forEach((volume, i) => {
         draw(y + i, volumeLabel(volume), size(volume), volumeColor(volume));
         const old = before?.[volume];
@@ -225,6 +241,12 @@ export function drawVolumes(
             sum(rest.map(size)),
             'other',
         );
+    }
+    if (showsGrowth) {
+        const below = y + alone.length + Math.sign(rest.length);
+        canvas.textRight(x + width, below, 'since the last backup', {
+            color: 'muted',
+        });
     }
 }
 

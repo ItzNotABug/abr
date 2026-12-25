@@ -61,25 +61,33 @@ export function shareScreen(
             canvas.text(x, bottom, 'SHA-256', { color: 'muted' });
             canvas.text(x + 9, bottom, file.sha256, { color: 'soft' });
 
+            const isTall =
+                canvas.size === 'large' && bottom - top - codeRows >= 8;
             const hasCode = canvas.size !== 'small' && codeRows <= bottom - top;
-            if (hasCode) canvas.qrCode(x, top, code.data);
-            const left = hasCode ? code.size + 2 : 0;
+            // framed like everything else, if there's room for it.
+            const frame = isTall ? 1 : 0;
+            if (isTall) {
+                canvas.panel(
+                    { x, y: top, width: code.size + 2, height: codeRows + 2 },
+                    'The link as a code',
+                );
+            }
+            if (hasCode) canvas.qrCode(x + frame, top + frame, code.data);
+            const left = hasCode ? code.size + 2 + frame : 0;
             const right = { x: x + left, width: width - left };
 
             // the downloads go below the code if there's room, else below the access.
-            const isLarge =
-                canvas.size === 'large' && bottom - top - codeRows >= 6;
-            const access = isLarge ? codeRows : hasCode ? 13 : 8;
+            const access = isTall ? codeRows + 2 : hasCode ? 13 : 8;
             drawAccess(
                 canvas,
                 { ...right, y: top, height: access },
                 { file, openedAt },
-                isLarge,
+                isTall,
             );
             drawDownloads(
                 canvas,
                 {
-                    ...(isLarge ? body : right),
+                    ...(isTall ? body : right),
                     y: top + access,
                     height: bottom - top - access,
                 },

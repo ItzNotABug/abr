@@ -21,8 +21,9 @@ export interface Theme {
     /** Pink as text & as an area. */
     accent: RGBA;
     accentArea: RGBA;
-    done: RGBA;
+    /** Green as text & as an area. */
     good: RGBA;
+    done: RGBA;
     /** Amber as text & as an area, with the text on it. */
     warn: RGBA;
     warnArea: RGBA;
@@ -51,7 +52,7 @@ const dark: Record<Color, string> = {
     muted: '#958EA0',
     accent: '#FD366E',
     accentArea: '#FD366E',
-    done: '#8A1F42',
+    done: '#1D5641',
     good: '#41C492',
     warn: '#EAB54A',
     warnArea: '#EAB54A',
@@ -76,7 +77,7 @@ const light: Record<Color, string> = {
     muted: '#6B6577',
     accent: '#D11A50',
     accentArea: '#FD366E',
-    done: '#F7A8BF',
+    done: '#BCE5D2',
     good: '#0F7A55',
     warn: '#9A5B00',
     warnArea: '#EAB54A',
@@ -102,7 +103,7 @@ const dark256: Record<Color, number> = {
     muted: 247,
     accent: 197,
     accentArea: 197,
-    done: 89,
+    done: 22,
     good: 78,
     warn: 179,
     warnArea: 179,
@@ -127,7 +128,7 @@ const light256: Record<Color, number> = {
     muted: 242,
     accent: 161,
     accentArea: 197,
-    done: 218,
+    done: 151,
     good: 29,
     warn: 94,
     warnArea: 179,

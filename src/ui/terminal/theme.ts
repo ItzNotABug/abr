@@ -164,6 +164,6 @@ function mapColors<T>(
 }
 
 /** Terminals say so in `COLORTERM`. SSH doesn't pass it on, so there it's 256 colours. */
-export function hasTrueColor(): boolean {
+function hasTrueColor(): boolean {
     return /truecolor|24bit/i.test(process.env.COLORTERM ?? '');
 }

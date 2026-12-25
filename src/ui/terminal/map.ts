@@ -23,7 +23,7 @@ const gap = { column: 1, row: 1 };
  * Arranges volumes as blocks, as large as their share of the data. The same volumes always get the same places,
  * so a map looks the same before, during & after a job.
  */
-export function layOutMap(sizes: Map<string, number>, rect: Rect): Block[] {
+function layOutMap(sizes: Map<string, number>, rect: Rect): Block[] {
     const sorted = [...sizes].sort(([, a], [, b]) => b - a);
     // as many blocks of their own as fit, the smaller volumes share one.
     for (let own = sorted.length; own > 0; own--) {

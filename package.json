@@ -19,7 +19,8 @@
     "start": "bun src/main.ts",
     "check": "prettier --check . && tsc && bun test",
     "format": "prettier --write .",
-    "build": "bun scripts/build.ts"
+    "build": "bun scripts/build.ts",
+    "test:roundtrip": "bun scripts/roundtrip.ts"
   },
   "dependencies": {
     "@opentui/core": "0.9.19",

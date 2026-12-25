@@ -72,7 +72,7 @@ export function timeLeft(elapsed: number, share: number): string {
 }
 
 /** What's deleted by a restore & not in the backup, so that nothing can bring it back. */
-export function lostForGood({ removal, current }: RestorePlan): string[] {
+function lostForGood({ removal, current }: RestorePlan): string[] {
     return removal.volumes
         .filter(({ inBackup }) => !inBackup)
         .map(

@@ -61,6 +61,7 @@ export async function writeArchive(
                   `${gpg} --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 --compress-algo none 3< <(printf '%s' "$pass")`,
               ]
             : []),
+        'dd of="/archive/$1" bs=4M iflag=fullblock $direct status=none',
     ];
 
     await temporary.run(
@@ -80,7 +81,9 @@ IFS= read -r pass
 names() { while IFS= read -r name; do [ -n "$name" ] || return 0; echo "$name"; done; return 1; }
 # whatever fails ends all of it, as tar may still wait for names. Its 1 is a file that changed while it was read.
 run() { "$@" || [ "$1 $?" = 'tar 1' ] || kill -KILL 0; }
-{ ${steps.map((step) => `run ${step}`).join(' | ')}; } > "/archive/$1"
+# past the server's memory: often faster on virtual servers, & other files stay in there. Not every disk can.
+direct=; dd if=/dev/zero of="/archive/$1" bs=4K count=1 oflag=direct status=none 2>/dev/null && direct=oflag=direct
+${steps.map((step) => `run ${step}`).join(' | ')}
 [ -z "$2" ] || chown "$2" "/archive/$1"`,
                 'bash',
                 path.basename(partialPath(file)),

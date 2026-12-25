@@ -41,10 +41,12 @@ export function startScreen(
             if (size === 'small') drawShortHeader(canvas, overview);
             else drawHeader(canvas, overview);
 
-            const left = { small: 37, medium: 38, large: 48 }[size];
+            const left = { small: 37, medium: 38, large: 52 }[size];
             const right = Math.min(width, 160) - left - 3;
             const upper = { small: 10, medium: 12, large: 15 }[size];
-            const lower = height - 2 - top - upper;
+            // the history or the facts, with their frame. A tall window doesn't stretch them.
+            const content = Math.max(3 + overview.backups.length, 7) + 3;
+            const lower = Math.min(height - 2 - top - upper, content);
             const at = (column: number, row: number): Rect => ({
                 x: column ? left + 2 : 1,
                 y: row ? top + upper : top,
@@ -147,7 +149,7 @@ function describeStack({ install, stack, problem }: Overview): {
         return {
             text:
                 problem ??
-                'You can restore one here, or run abr next to the appwrite folder.',
+                'Restore one here, or run abr next to the appwrite folder',
             isFine: !problem,
         };
     }
@@ -159,7 +161,7 @@ function describeStack({ install, stack, problem }: Overview): {
     if (first) {
         const all = stack.running.length + stack.notRunning.length;
         return {
-            text: `${name}: ${stack.running.length} of ${all} containers run, not ${first}${others.length ? ` and ${others.length} more` : ''}`,
+            text: `${stack.running.length} of ${all} containers run, not ${first}${others.length ? ` and ${others.length} more` : ''}`,
             isFine: false,
         };
     }
@@ -310,6 +312,14 @@ const drawPreview: Record<CommandName, Preview> = {
                 label: 'Downtime',
                 value: isSmall ? 'none' : 'none, unless you want it',
             },
+            ...(isSmall
+                ? []
+                : [
+                      {
+                          label: 'Left out',
+                          value: 'caches & ClickHouse’s own logs',
+                      },
+                  ]),
         ];
         const row = drawFacts(canvas, inner, facts);
         if (!measure) return;
@@ -318,20 +328,17 @@ const drawPreview: Record<CommandName, Preview> = {
         const y = isSmall ? row : row + 1;
         const width = Math.min(inner.width - 12, 40);
         canvas.text(inner.x, y, 'Disk', { color: 'muted' });
+        const used = Math.floor(((all - free) / all) * width);
+        // what the backup adds, at least a cell so that it shows.
+        const added = size ? Math.max(1, Math.round((size / all) * width)) : 0;
         canvas.bar(
             inner.x + 12,
             y,
             width,
-            (all - free + (size ?? 0)) / all,
-            shortage ? 'warn' : 'accent',
+            (used + added) / width,
+            shortage ? 'warnArea' : 'accentArea',
         );
-        canvas.bar(
-            inner.x + 12,
-            y,
-            Math.floor(((all - free) / all) * width),
-            1,
-            'other',
-        );
+        canvas.bar(inner.x + 12, y, used, 1, 'other');
         canvas.text(
             inner.x + 12,
             y + 1,

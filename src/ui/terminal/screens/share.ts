@@ -4,7 +4,6 @@ import { curlCommand, linkTo, shareUser } from '../../../share/link';
 import type { Download } from '../../../share/server';
 import type { Share } from '../../../share/share';
 import { wrap, type Canvas, type Rect } from '../canvas';
-import { drawFacts } from '../panels';
 import type { Hint, Screen, Status } from '../window';
 
 /** How long a pressed copy key answers in its own hint. */
@@ -62,33 +61,31 @@ export function shareScreen(
             canvas.text(x, bottom, 'SHA-256', { color: 'muted' });
             canvas.text(x + 9, bottom, file.sha256, { color: 'soft' });
 
-            const hasRoom = canvas.size !== 'small' && codeRows <= bottom - top;
-            if (hasRoom) canvas.qrCode(x, top, code.data);
-            const left = hasRoom ? code.size + 2 : 0;
-            const rect = { x: x + left, width: width - left };
-            const isSmall = canvas.size === 'small';
-            const access = isSmall ? 5 : 7;
-            const advice = isSmall ? 5 : 8;
+            const hasCode = canvas.size !== 'small' && codeRows <= bottom - top;
+            if (hasCode) canvas.qrCode(x, top, code.data);
+            const left = hasCode ? code.size + 2 : 0;
+            const right = { x: x + left, width: width - left };
+
+            // the downloads go below the code if there's room, else below the access.
+            const isLarge =
+                canvas.size === 'large' && bottom - top - codeRows >= 6;
+            const access = isLarge ? codeRows : hasCode ? 13 : 8;
             drawAccess(
                 canvas,
-                { ...rect, y: top, height: access },
+                { ...right, y: top, height: access },
                 { file, openedAt },
+                isLarge,
             );
             drawDownloads(
                 canvas,
                 {
-                    ...rect,
+                    ...(isLarge ? body : right),
                     y: top + access,
-                    height: bottom - top - access - advice,
+                    height: bottom - top - access,
                 },
                 downloads,
                 file.size,
             );
-            drawAdvice(canvas, {
-                ...rect,
-                y: bottom - advice,
-                height: advice,
-            });
         },
         hints: () =>
             isCodeOpen
@@ -115,10 +112,12 @@ export function shareScreen(
     };
 }
 
+/** How long the link is open & what to send, in the order one does it. */
 function drawAccess(
     canvas: Canvas,
     rect: Rect,
     { file, openedAt }: Pick<Share, 'file'> & { openedAt: number },
+    isLarge: boolean,
 ): void {
     const left = file.deadline - Date.now();
     const inner = canvas.panel(
@@ -128,21 +127,40 @@ function drawAccess(
             : `Open for ${formatCountdown(left)}`,
         { right: formatSize(file.size) },
     );
+    const { x, width } = inner;
     canvas.bar(
-        inner.x,
+        x,
         inner.y,
-        inner.width,
+        width,
         left / (file.deadline - openedAt),
-        'accent',
+        'accentArea',
     );
-    drawFacts(
-        canvas,
-        { ...inner, y: inner.y + (canvas.size === 'small' ? 1 : 2) },
-        [
-            { label: 'User', value: shareUser },
-            { label: 'Password', value: file.password, color: 'text' },
-        ],
-    );
+
+    const gap = canvas.size === 'small' ? 0 : 1;
+    let y = inner.y + 1 + gap;
+    const step = (number: number, text: string) => {
+        canvas.text(x, y, String(number), { color: 'accent', bold: true });
+        canvas.text(x + 3, y, text, { max: width - 3 });
+        y += 1;
+    };
+    const field = (label: string, value: string) => {
+        const height = isLarge ? 3 : 1;
+        const on = 'raised';
+        canvas.fill({ x: x + 3, y, width: width - 3, height }, on);
+        const row = y + (isLarge ? 1 : 0);
+        canvas.text(x + 5, row, label, { on, color: 'muted' });
+        canvas.text(x + 17, row, value, { on, bold: true });
+        y += height + (isLarge ? 1 : 0);
+    };
+
+    step(1, 'Send the link, or let them scan the code');
+    y += gap;
+    step(2, 'Send these another way, for example by phone');
+    if (isLarge) y += 1;
+    field('User', shareUser);
+    field('Password', file.password);
+    if (!isLarge) y += gap;
+    step(3, 'They need the backup’s passphrase too');
 }
 
 function drawDownloads(
@@ -180,7 +198,7 @@ function drawDownloads(
             canvas.text(x, y, 'stopped, can go on', { color: 'muted' });
         } else {
             const width = inner.width - 17 - 16;
-            canvas.bar(x, y, width, sent / size, 'accent');
+            canvas.bar(x, y, width, sent / size, 'accentArea');
             canvas.textRight(
                 x + width + 5,
                 y,
@@ -189,19 +207,4 @@ function drawDownloads(
             );
         }
     });
-}
-
-function drawAdvice(canvas: Canvas, rect: Rect): void {
-    const inner = canvas.panel(rect, 'How to send it');
-    const y = canvas.paragraph(
-        inner,
-        '1  The link: copy it, or scan the code',
-        { color: 'soft' },
-    );
-    canvas.text(inner.x, y, '2', { color: 'soft' });
-    canvas.paragraph(
-        { x: inner.x + 3, y, width: inner.width - 3 },
-        'The password and the backup’s passphrase: another way, for example by phone',
-        { color: 'soft' },
-    );
 }

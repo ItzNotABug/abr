@@ -37,7 +37,7 @@ export function passphraseScreen(
         draw(canvas, body) {
             const width = Math.min(body.width, 76);
             const inner = canvas.panel(
-                { ...body, width, height: canvas.size === 'small' ? 14 : 15 },
+                { ...body, width, height: 12 },
                 isNew ? 'Choose a passphrase' : 'This backup is encrypted',
             );
             let y = canvas.paragraph(

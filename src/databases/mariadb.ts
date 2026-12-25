@@ -49,10 +49,12 @@ export class MariaDB extends DatabaseEngine {
   rm -rf /snapshot/${this.dump}
   mkdir /snapshot/${this.dump}
   # exits with an error if anything can't be read.
-  mariadb-dump --host=127.0.0.1 --port=3306 --user=root --default-character-set=utf8mb4 --all-databases --single-transaction --skip-lock-tables --quick --hex-blob --routines --triggers --events --flush-privileges 2>/tmp/error | perl -e "$1"
+  mariadb-dump --host=127.0.0.1 --port=3306 --user=root --default-character-set=utf8mb4 --all-databases --single-transaction --skip-lock-tables --quick --hex-blob --routines --triggers --events --flush-privileges 2>/tmp/error | perl -e "$1" /snapshot/${this.dump}
 }
 # fails if a table is changed or deleted before it's dumped, so all of it again: only one transaction is one moment.
 dump "$1" || dump "$1" || dump "$1" || { cat /tmp/error >&2; exit 1; }
+# without them it's no backup.
+[ -s /snapshot/${this.dump}/first.sql.zst -a -s /snapshot/${this.dump}/last.sql.zst ] || { echo 'The dump is empty.' >&2; exit 1; }
 cd ${this.dataDir}
 for file in ${extraFiles}; do
   [ ! -f "$file" ] || cp -p "$file" /snapshot/${this.dump}/
@@ -81,9 +83,11 @@ fail() { tail -n 20 "$1" >&2; exit 1; }
 cd ${this.dataDir}
 chown mysql:mysql .
 mariadb-install-db --user=mysql --datadir="$PWD" --skip-test-db > /tmp/install.log 2>&1 || fail /tmp/install.log
+# The dump's users only count from the last part on, until then the new root needs no password.
+# --skip-grant-tables would do too, but refuses events.
 # Appwrite is off, so half of the free memory can speed this up.
 memory=$(awk '/^MemAvailable/ { print int($2 / 2) }' /proc/meminfo)
-mariadbd --user=mysql --datadir="$PWD" --socket=$socket --skip-networking --skip-grant-tables --innodb-buffer-pool-size="\${memory}K" --innodb-log-file-size=512M --innodb-flush-log-at-trx-commit=0 --innodb-doublewrite=0 --innodb-flush-method=nosync > /tmp/server.log 2>&1 &
+mariadbd --user=mysql --datadir="$PWD" --socket=$socket --skip-networking --innodb-buffer-pool-size="\${memory}K" --innodb-log-file-size=512M --innodb-flush-log-at-trx-commit=0 --innodb-doublewrite=0 --innodb-flush-method=nosync > /tmp/server.log 2>&1 &
 server=$!
 until mariadb --socket=$socket -e 'SELECT 1' > /dev/null 2>&1; do
   kill -0 $server 2>/dev/null || fail /tmp/server.log

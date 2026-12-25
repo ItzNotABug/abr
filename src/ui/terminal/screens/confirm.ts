@@ -66,9 +66,8 @@ export function confirmScreen(
             deletes
                 ? status
                 : { mark: '✓', text: 'The backup is fine', color: 'good' },
-        draw(canvas, body) {
+        draw(canvas, rect) {
             const isSmall = canvas.size === 'small';
-            const rect = { ...body, width: Math.min(body.width, 110) };
             const tables = { small: 8, medium: 11, large: 17 }[canvas.size];
             drawTables(canvas, { ...rect, height: tables }, plan, deletes);
 
@@ -140,8 +139,11 @@ function compare({ contents, current, removal }: RestorePlan): Row[] {
         return {
             name,
             size: Math.max(now ?? 0, then ?? 0),
-            isDifferent: (now === undefined) !== (then === undefined),
-            now: now === undefined ? 'not on this server' : formatSize(now),
+            // on an empty server that's true for all, so it says nothing.
+            isDifferent:
+                current.size > 0 &&
+                (now === undefined) !== (then === undefined),
+            now: now === undefined ? 'not here' : formatSize(now),
             then: then === undefined ? 'not in this backup' : formatSize(then),
         };
     });

@@ -150,7 +150,11 @@ function drawTimes(
 
 function describeTime(type: BackupType, estimate: Estimate | null): string {
     if (type.interruption === 'none') return 'on all the time';
-    if (!estimate) return type.downtime.toLowerCase();
+    if (!estimate) {
+        return type.interruption === 'pause'
+            ? 'waits until done'
+            : 'off until done';
+    }
     const time = formatDuration(estimate.downtime);
     return type.interruption === 'pause' ? `waits ${time}` : `off ${time}`;
 }

@@ -51,10 +51,11 @@ export function progressScreen(job: Job, status: () => Status): Screen {
 }
 
 /** What a person wants to know first, in words. */
-function headline({ share, elapsed, current }: Job): string {
-    if (share === null) return current?.name ?? 'Getting ready';
-    if (share >= 1) return current?.name ?? 'Almost done';
-    return timeLeft(elapsed, share) || (current?.name ?? '');
+function headline({ share, elapsed, state }: Job): string {
+    if (state === 'starting') return 'Waiting until Appwrite answers';
+    if (share === null) return 'This takes a few seconds';
+    if (share >= 1) return 'Almost done';
+    return timeLeft(elapsed, share) || 'Getting going';
 }
 
 function amountText({ amounts }: Job): string {
@@ -64,8 +65,8 @@ function amountText({ amounts }: Job): string {
 }
 
 /** The large number with its words. Returns the row for the steps. */
-function drawNumber(canvas: Canvas, { x, y, width }: Rect, job: Job): number {
-    const { share, speed } = job;
+function drawNumber(canvas: Canvas, { x, y }: Rect, job: Job): number {
+    const { share } = job;
     let words = x;
     if (share !== null) {
         const end = canvas.large(
@@ -78,7 +79,6 @@ function drawNumber(canvas: Canvas, { x, y, width }: Rect, job: Job): number {
         // a fixed place, so that nothing jumps at 10%.
         words = x + 16;
     }
-    const end = x + width;
     canvas.text(words, y, headline(job), { bold: true });
     canvas.text(words, y + 1, amountText(job), { color: 'soft' });
     canvas.text(
@@ -87,9 +87,6 @@ function drawNumber(canvas: Canvas, { x, y, width }: Rect, job: Job): number {
         `${formatDuration(Date.now() - job.startedAt)} so far`,
         { color: 'muted' },
     );
-    if (speed > 0) {
-        canvas.textRight(end, y, `${formatSize(speed)}/s`, { color: 'soft' });
-    }
     return y + 4;
 }
 
@@ -210,7 +207,7 @@ function drawLower(canvas: Canvas, rect: Rect, job: Job): void {
         const inner = canvas.panel({ ...rect, width: half }, 'Speed', {
             right: job.speed > 0 ? `${formatSize(job.speed)}/s` : undefined,
         });
-        canvas.graph({ ...inner, height: 2 }, job.speeds, 'accentArea');
+        canvas.graph(inner, job.speeds, 'accentArea');
     }
     drawLastLog(
         canvas,

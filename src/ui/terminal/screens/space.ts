@@ -31,7 +31,7 @@ export function spaceScreen(
                 'The backup may not fit',
                 { color: 'warn', titleColor: 'warn' },
             );
-            canvas.bar(upper.x, upper.y, upper.width, free / need, 'warn');
+            canvas.bar(upper.x, upper.y, upper.width, free / need, 'warnArea');
             drawFacts(canvas, { ...upper, y: upper.y + 2 }, [
                 { label: 'Free', value: formatSize(free) },
                 { label: 'Needed', value: `up to ${formatSize(need)}` },

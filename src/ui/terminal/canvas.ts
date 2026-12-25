@@ -157,18 +157,23 @@ export class Canvas {
         this.text(x, y, eighths(share, width), { color, on: track });
     }
 
-    /** The newest values as columns, on the right. */
+    /** All values as columns, as wide as there's room. Several share a column if there are more. */
     graph(rect: Rect, values: number[], color: Color): void {
-        const shown = values.slice(-rect.width);
+        if (!values.length) return;
+        const shown = Array.from({ length: rect.width }, (_, column) => {
+            const from = Math.floor((column * values.length) / rect.width);
+            const to = Math.floor(((column + 1) * values.length) / rect.width);
+            const part = values.slice(from, Math.max(to, from + 1));
+            return part.reduce((all, value) => all + value, 0) / part.length;
+        });
         const highest = Math.max(1, ...shown);
-        const start = rect.x + rect.width - shown.length;
         for (let row = 0; row < rect.height; row++) {
             const below = rect.height - 1 - row;
             const line = shown.map((value) => {
                 const eighth = Math.round((value / highest) * rect.height * 8);
                 return fromBelow[clamp(eighth - below * 8, 0, 8)];
             });
-            this.text(start, rect.y + row, line.join(''), { color });
+            this.text(rect.x, rect.y + row, line.join(''), { color });
         }
     }
 

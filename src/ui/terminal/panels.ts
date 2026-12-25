@@ -102,22 +102,23 @@ export function drawBackups(
         const start = selected ? x + 2 : x;
         const end = x + width;
         const { createdAt, encrypted, name, size } = backup;
-        if (!createdAt) {
-            canvas.text(start, row, name, { ...style, max: width - 12 });
-        } else {
+        // the exception, encryption is what one expects. Narrow lists have it instead of the age.
+        const isWide = end - start >= 46;
+        if (createdAt) {
             canvas.text(start, row, formatShortTime(createdAt), style);
+        } else {
+            canvas.text(start, row, name, { ...style, max: end - start - 20 });
+        }
+        if (createdAt && (encrypted || isWide)) {
             // sizes have up to 7 columns.
             canvas.textRight(end - 8, row, ago(createdAt), {
                 on,
                 color: 'muted',
             });
         }
-        // the exception, encryption is what one expects.
-        if (!encrypted && width >= 46) {
-            canvas.text(start + 14, row, 'not encrypted', {
-                on,
-                color: 'warn',
-            });
+        if (!encrypted) {
+            const x = createdAt && isWide ? start + 14 : end - 8 - 11;
+            canvas.text(x, row, 'unencrypted', { on, color: 'warn' });
         }
         canvas.textRight(end, row, formatSize(size), style);
     });
@@ -198,6 +199,11 @@ export function drawVolumes(
             color: 'muted',
         });
     };
+    if (growthWidth && sizes && before) {
+        canvas.textRight(x + width, y - 1, 'since the last backup', {
+            color: 'muted',
+        });
+    }
     alone.forEach((volume, i) => {
         draw(y + i, volumeLabel(volume), size(volume), volumeColor(volume));
         const old = before?.[volume];

@@ -1,7 +1,8 @@
-# Splits the SQL of mariadb-dump into compressed parts that can be loaded side by side, all as of the same moment.
+# Splits the SQL of mariadb-dump into compressed parts in a folder. They can be loaded side by side & are all as of the same moment.
 # `first` & `last` are loaded alone: databases, users & sequences before the tables, views, routines & events after them.
 use strict;
 
+my $folder = shift or die "No folder to write to.\n";
 my $large = 8_000_000;
 my ($head, $use, $is_system) = ('', '', 0);
 my ($first, $last, $tables, $out);
@@ -9,12 +10,12 @@ my ($count, $size, $table, $bytes, $told) = (0, 0, '', 0, 0);
 my ($in_code, $complete) = (0, 0);
 
 sub part {
-    open my $part, '|-', "zstd -q > /snapshot/mariadb.dump/$_[0].sql.zst" or die $!;
+    open my $part, '|-', "zstd -q > $folder/$_[0].sql.zst" or die $!;
     print $part $head, $use;
     return $part;
 }
 
-while (<STDIN>) {
+while (<>) {
     # triggers, routines & events may have anything in their code, also lines like the ones below.
     $in_code = $1 eq ';;' if /^DELIMITER (;;?)$/;
     if ($in_code) {

@@ -162,7 +162,14 @@ export async function rename(from: string, to: string): Promise<void> {
     } catch (error) {
         const { code } = error as NodeJS.ErrnoException;
         if (code !== 'EACCES' && code !== 'EPERM') throw error;
-        await asRoot(from, ['mv', path.basename(from), path.basename(to)]);
+        let folder = path.dirname(from);
+        while (path.relative(folder, to).startsWith('..')) {
+            folder = path.dirname(folder);
+        }
+        const [source, target] = [from, to].map((name) =>
+            path.relative(folder, name),
+        ) as [string, string];
+        await asRoot(folder, ['mv', '-T', source, target]);
     }
 }
 
@@ -172,7 +179,11 @@ export async function removePartial(file: string): Promise<void> {
     try {
         fs.rmSync(partial, { force: true });
     } catch {
-        await asRoot(partial, ['rm', '-f', path.basename(partial)]);
+        await asRoot(path.dirname(partial), [
+            'rm',
+            '-f',
+            path.basename(partial),
+        ]);
     }
 }
 

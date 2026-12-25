@@ -1,5 +1,5 @@
 import { sum } from '../../../backup/backup';
-import { formatDuration, formatShortTime, formatSize } from '../../../format';
+import { formatShortTime, formatSize } from '../../../format';
 import type { RestorePlan } from '../../../restore/restore';
 import {
     keptFacts,
@@ -260,7 +260,6 @@ function drawTimeLine(
 function facts(plan: RestorePlan, deletes: boolean, hasRoom: boolean): Fact[] {
     const { file, contents } = plan;
     const version = file.details?.appwrite;
-    const last = file.details?.restoreDowntime;
     return [
         ...lostForGood(plan).map((lost) => ({
             label: 'Lost',
@@ -271,7 +270,7 @@ function facts(plan: RestorePlan, deletes: boolean, hasRoom: boolean): Fact[] {
             ? [
                   {
                       label: 'Downtime',
-                      value: `Appwrite is off until the restore is done${last ? `, ${formatDuration(last)} last time` : ''}`,
+                      value: 'Appwrite is off until the restore is done',
                   },
               ]
             : []),

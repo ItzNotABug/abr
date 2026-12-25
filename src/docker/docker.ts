@@ -152,13 +152,15 @@ export async function requireDocker(): Promise<void> {
     }
 }
 
+export async function hasImage(image: string): Promise<boolean> {
+    return (await dockerList(['image', 'ls', '-q', image])).length > 0;
+}
+
 /** Pulls the image unless it's here already. */
 export async function requireImage(
     image: string,
     signal?: AbortSignal,
 ): Promise<void> {
-    const found = await dockerList(['image', 'ls', '-q', image]);
-    if (found.length === 0) {
-        await docker(['pull', '--quiet', image], { signal, untimed: true });
-    }
+    if (await hasImage(image)) return;
+    await docker(['pull', '--quiet', image], { signal, untimed: true });
 }

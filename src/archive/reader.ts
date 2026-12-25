@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import { appwriteDir } from '../appwrite/compose';
 import { requiredFiles } from '../appwrite/install';
 import { isAppwriteVolume } from '../appwrite/volumes';
 import { completeMark, engines, type DatabaseEngine } from '../databases';
@@ -17,17 +16,19 @@ export interface BackupContents {
     volumes: Map<string, number>;
     /** Files for the `appwrite` folder, relative to it. */
     files: string[];
+    /** Where the last one ends in the unpacked archive, in bytes. */
+    filesEnd: number;
     /** Databases that come as a dump, which has to be loaded. */
     dumps: DatabaseEngine[];
 }
 
-interface ReadOptions {
+export interface ReadOptions {
     /** `null` if it's not encrypted. */
     passphrase: string | null;
     temporary: Temporary;
     signal: AbortSignal;
-    /** Gets how far it is, in bytes: of the file for {@link readBackup}, of the unpacked archive for {@link extractBackup}. */
-    onProgress: (bytes: number) => void;
+    /** Gets how far it is, in bytes: of the file for {@link readBackup}, of the unpacked archive for {@link extractVolumes}. */
+    onProgress?: (bytes: number) => void;
 }
 
 /** Reads a whole backup, which also checks its encryption & compression, & returns what it holds. */
@@ -64,8 +65,8 @@ export async function readBackup(
     return listing.contents();
 }
 
-/** Extracts a backup into its volumes & the `appwrite` folder, as root to keep each file's owner. */
-export async function extractBackup(
+/** Extracts a backup's volumes, as root to keep each file's owner. */
+export async function extractVolumes(
     file: BackupFile,
     volumes: Iterable<string>,
     options: ReadOptions,
@@ -74,14 +75,40 @@ export async function extractBackup(
         file,
         {
             args: `-x -C /restore --numeric-owner --checkpoint=${checkpoint} --checkpoint-action='echo=%u'`,
-            mounts: [
-                ...[...volumes].map(
-                    (volume) => `${volume}:/restore/backup/${volume}`,
-                ),
-                // docker creates the folder, as root.
-                `${appwriteDir()}:/restore/backup/appwrite`,
-            ],
+            // the few files of the `appwrite` folder go away with the container.
+            mounts: [...volumes].map(
+                (volume) => `${volume}:/restore/backup/${volume}`,
+            ),
             onUnpacked: options.onProgress,
+        },
+        options,
+    );
+}
+
+/**
+ * Extracts only the files of the `appwrite` folder, without reading the volumes after them.
+ *
+ * @param folders where to, & where the kept files come from, which the backup doesn't have.
+ */
+export async function extractFolder(
+    file: BackupFile,
+    { filesEnd }: BackupContents,
+    { from, to, kept }: { from: string; to: string; kept: string[] },
+    options: ReadOptions,
+): Promise<void> {
+    await runTar(
+        file,
+        {
+            // names in older backups start with a slash.
+            args: '-x -C /restore --numeric-owner --no-anchored backup/appwrite',
+            mounts: [
+                `${to}:/restore/backup/appwrite`,
+                ...(kept.length ? [`${from}:/current:ro`] : []),
+            ],
+            until: filesEnd,
+            kept,
+            // root can keep each file's owner, others couldn't use their own files then.
+            owner: process.getuid?.() ? await hostOwner() : '',
         },
         options,
     );
@@ -90,6 +117,12 @@ export async function extractBackup(
 interface TarRun {
     args: string;
     mounts?: string[];
+    /** The bytes of the unpacked archive to read, the archive's end isn't checked then. */
+    until?: number;
+    /** Files to copy from `/current` afterwards. */
+    kept?: string[];
+    /** Who gets the `appwrite` folder. */
+    owner?: string;
     onLine?: (line: string) => void;
     /** Gets the bytes of the file read so far. */
     onRead?: (bytes: number) => void;
@@ -100,14 +133,25 @@ interface TarRun {
 /** Streams a backup through GPG & its decompression into tar. */
 async function runTar(
     file: BackupFile,
-    { args, mounts = [], onLine, onRead, onUnpacked }: TarRun,
+    {
+        args,
+        mounts = [],
+        until,
+        kept = [],
+        owner = '',
+        onLine,
+        onRead,
+        onUnpacked,
+    }: TarRun,
     { passphrase, temporary, signal }: ReadOptions,
 ): Promise<void> {
     const steps = [
         ...(isEncrypted(file.name) ? [`${gpg} --decrypt <&4`] : []),
         `${file.name.includes('.tar.zst') ? 'zstd' : 'gzip'} -dcq${isEncrypted(file.name) ? '' : ' <&4'}`,
-        // reads on after tar's end, as the checksums come last.
-        `{ tar ${args}; code=$?; cat > /dev/null; exit $code; }`,
+        until
+            ? `head -c ${until} | tar ${args}`
+            : // reads on after tar's end, as the checksums come last.
+              `{ tar ${args}; code=$?; cat > /dev/null; exit $code; }`,
     ];
     await temporary.run(
         {
@@ -118,15 +162,17 @@ async function runTar(
             command: [
                 'bash',
                 '-c',
-                `set -o pipefail
-exec 3<&0 4<"/archive/$1"
+                `${until ? '' : 'set -o pipefail\n'}exec 3<&0 4<"/archive/$1"
 # how far the file is read, from its own descriptor.
 while sleep 0.5; do read -r _ position < /proc/$$/fdinfo/4; echo "@$position" >&2; done &
 ${steps.join(' | ')} || exit 1
-[ -z "$2" ] || chown -R "$2" /restore/backup/appwrite`,
+owner=$2; shift 2
+[ $# = 0 ] || { cd /current && cp -a --parents -- "$@" /restore/backup/appwrite; } || exit 1
+[ -z "$owner" ] || chown -R "$owner" /restore/backup/appwrite`,
                 'bash',
                 file.name,
-                mounts.length ? await hostOwner() : '',
+                owner,
+                ...kept,
             ],
         },
         {
@@ -159,6 +205,8 @@ export class Listing {
     readonly #filled = new Set<string>();
     readonly #unexpected = new Set<string>();
     #end = 0;
+    #filesEnd = 0;
+    #isInFolder = false;
 
     /** @param line from `tar -tR`: `block 17: backup/…`, & one without a name at the archive's end. */
     add(line: string): void {
@@ -168,6 +216,7 @@ export class Listing {
             return;
         }
         this.#end = Number(block) * blockSize;
+        if (this.#isInFolder) this.#filesEnd = this.#end;
         if (name !== '** Block of NULs **') this.#sort(name);
     }
 
@@ -175,6 +224,7 @@ export class Listing {
         // tar drops empty parts too, as in `/backup` or `backup//x`.
         const parts = name.split('/').filter(Boolean);
         const [root, folder, child] = parts;
+        this.#isInFolder = folder === 'appwrite';
 
         // tar skips names with `..` & then fails, when Appwrite is already gone.
         if (root !== 'backup' || parts.includes('..')) {
@@ -234,6 +284,7 @@ export class Listing {
         return {
             volumes: this.#sizes(),
             files: [...this.#files],
+            filesEnd: this.#filesEnd,
             dumps: dumps.map(([engine]) => engine),
         };
     }

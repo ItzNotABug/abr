@@ -1,5 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { appwriteDir } from '../appwrite/compose';
+import { insideOf, type Setup } from '../appwrite/install';
 import { requireHelper } from '../archive/helper';
 import type { BackupContents } from '../archive/reader';
 import {
@@ -12,8 +14,15 @@ import { requireDocker } from '../docker/docker';
 import { acquireLock } from '../docker/lock';
 import { AbrError, WrongPassphrase } from '../errors';
 import { formatDuration, formatTime } from '../format';
-import { currentInstall } from '../restore/removal';
-import { checkBackup, planRestore, restoreBackup } from '../restore/restore';
+import { readCurrent } from '../restore/current';
+import { removeNewFolder } from '../restore/folder';
+import {
+    checkBackup,
+    planRestore,
+    restoreBackup,
+    type RestorePlan,
+    type RestoreResult,
+} from '../restore/restore';
 import { missesOverride, noOverride, shareable } from '../ui/text';
 import { Cancelled, type Report, type Ui } from '../ui/ui';
 import { backup } from './backup';
@@ -27,33 +36,48 @@ export interface RestoreCommand {
 
 /** `abr restore`: checks a backup, shows what it replaces, & only then replaces it. */
 export async function restore(
-    options: RestoreCommand,
+    { file: name, yes }: RestoreCommand,
     context: Context,
 ): Promise<Report> {
     const { ui, interrupt } = context;
     await requireDocker();
     await acquireLock();
-    requireDefaultProject();
+    // refuses another folder's Appwrite before a long check. The plan looks again.
+    const { setup } = await readCurrent();
 
-    const file = await pickBackup(options.file, 'restore', ui);
+    const file = await pickBackup(name, 'restore', ui, setup);
+    requireOutside(file);
     ui.begin('restore');
     await requireHelper(interrupt.signal);
     const { contents, passphrase } = await checkWithPassphrase(file, context);
 
-    let plan = await planRestore(file, contents);
-    while (!options.yes && (await ui.confirmRestore(plan)) === 'backup') {
-        await backUpFirst(context);
-        // it took some of the disk.
-        plan = await planRestore(file, contents);
-    }
+    const options = { passphrase, interrupt, progress: ui };
+    try {
+        let plan = await planRestore(file, contents, options);
+        while (!yes && (await ui.confirmRestore(plan)) === 'backup') {
+            await backUpFirst(context);
+            // it took some of the disk.
+            plan = await planRestore(file, contents, options);
+        }
 
-    ui.begin('restore');
-    const { oldFolder, copiedFiles, otherServices, downtime, answers } =
-        await restoreBackup(plan, { passphrase, interrupt, progress: ui });
+        ui.begin('restore');
+        return report(plan, await restoreBackup(plan, options));
+    } finally {
+        await removeNewFolder();
+    }
+}
+
+function report(
+    plan: RestorePlan,
+    { oldFolder, downtime, answers }: RestoreResult,
+): Report {
+    const { file, removal, folder, otherServices } = plan;
+    const kept = [...removal.filesNotInBackup, ...folder.moved];
     return {
         title: answers
             ? 'Restore complete, Appwrite is running'
-            : 'Restore complete, but Appwrite doesn’t answer yet',
+            : 'Everything is restored, but Appwrite doesn’t answer yet',
+        failed: !answers,
         facts: [
             ['Backup', describeAge(file)],
             ['Appwrite', `was off for ${formatDuration(downtime)}`],
@@ -67,9 +91,9 @@ export async function restore(
                 : [
                       'Look at "docker compose logs appwrite" in the appwrite folder.',
                   ]),
-            ...(copiedFiles.length
+            ...(kept.length
                 ? [
-                      `The backup didn’t have ${copiedFiles.join(', ')}, so ABR kept this server’s.`,
+                      `The backup didn’t have ${kept.join(', ')}, so ABR kept this server’s.`,
                   ]
                 : []),
             ...(otherServices ? [otherServices] : []),
@@ -77,6 +101,15 @@ export async function restore(
             'On a new domain? Change it in appwrite/.env, then run "docker compose up -d" there.',
         ],
     };
+}
+
+/** The `appwrite` folder gets another name, & the backup's path would be wrong. */
+function requireOutside({ path: file }: BackupFile): void {
+    if (insideOf(appwriteDir(), file) === null) return;
+    throw new AbrError(
+        'This backup is inside the appwrite folder, which a restore replaces.',
+        'Move it into the backups folder, then try again. Nothing was changed.',
+    );
 }
 
 /** Saves what a restore is about to delete. A person who changes their mind, or a failure, leads back to the question. */
@@ -90,11 +123,16 @@ async function backUpFirst(context: Context): Promise<void> {
     }
 }
 
-/** The backup from `--file`, by its name or path, or the one a person picks. */
+/**
+ * The backup from `--file`, by its name or path, or the one a person picks.
+ *
+ * @param setup what's here now, to compare it with the backups.
+ */
 export async function pickBackup(
     name: string | undefined,
     purpose: 'restore' | 'share',
     ui: Ui,
+    setup: Setup | null = null,
 ): Promise<BackupFile> {
     if (name) {
         const found = [path.resolve(name), path.join(backupsDir(), name)].find(
@@ -112,7 +150,7 @@ export async function pickBackup(
         );
     }
     if (purpose === 'restore') {
-        return ui.chooseFile(backups, purpose, await currentInstall());
+        return ui.chooseFile(backups, purpose, setup);
     }
 
     const encrypted = shareable(backups);
@@ -152,17 +190,6 @@ async function checkWithPassphrase(
             }
             problem = error.message;
         }
-    }
-}
-
-/** Restores write `appwrite_*` volumes, which Compose only uses in the project `appwrite`. */
-function requireDefaultProject(): void {
-    const project = process.env.COMPOSE_PROJECT_NAME;
-    if (project && project !== 'appwrite') {
-        throw new AbrError(
-            `COMPOSE_PROJECT_NAME is ${project}, but ABR only restores the default project, appwrite.`,
-            'Unset it, then try again.',
-        );
     }
 }
 

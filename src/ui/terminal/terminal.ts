@@ -1,4 +1,4 @@
-import type { Install } from '../../appwrite/install';
+import type { Setup } from '../../appwrite/install';
 import type { BackupFile } from '../../archive/library';
 import type { Shortage } from '../../docker/disk';
 import { Interrupted } from '../../errors';
@@ -91,10 +91,10 @@ export class TerminalUi implements Ui {
     chooseFile(
         backups: BackupFile[],
         purpose: 'restore' | 'share',
-        install: Install | null,
+        setup: Setup | null,
     ): Promise<BackupFile> {
         return this.#ask((done, cancel) =>
-            filesScreen(backups, purpose, install, this.#status, done, cancel),
+            filesScreen(backups, purpose, setup, this.#status, done, cancel),
         );
     }
 
@@ -193,7 +193,8 @@ export class TerminalUi implements Ui {
 
     /** Shows a last screen until a key is pressed, or a signal says that nobody is there. */
     async #acknowledge(create: (close: () => void) => Screen): Promise<void> {
-        if (this.interrupt.signal.aborted || this.window.isClosed) return;
+        const { signal, hasTerminal } = this.interrupt;
+        if (signal.aborted || !hasTerminal || this.window.isClosed) return;
         await this.#ask<void>((done) => create(done)).catch(
             (error: unknown) => {
                 if (!(error instanceof Interrupted)) throw error;

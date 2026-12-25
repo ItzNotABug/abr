@@ -1,4 +1,4 @@
-import type { Install } from '../appwrite/install';
+import type { Install, Setup } from '../appwrite/install';
 import type { StackState } from '../appwrite/stack';
 import type { BackupFile } from '../archive/library';
 import type { BackupType } from '../backup/types';
@@ -33,6 +33,8 @@ export interface BackupChoice {
 /** How something ended well. */
 export interface Report {
     title: string;
+    /** Whether it isn't what the person wanted after all, for the exit code. */
+    failed?: boolean;
     facts: [label: string, value: string][];
     /** What to know or do now. */
     notes: string[];
@@ -59,11 +61,11 @@ export interface Ui extends Progress {
         purpose: 'encrypt' | 'open',
         problem?: string,
     ): Promise<string>;
-    /** @param install what's here now, `null` for nothing. */
+    /** @param setup what's here now, `null` for nothing. */
     chooseFile(
         backups: BackupFile[],
         purpose: 'restore' | 'share',
-        install: Install | null,
+        setup: Setup | null,
     ): Promise<BackupFile>;
     /** Whether to go ahead with a backup that may not fit. */
     confirmSpace(shortage: Shortage): Promise<boolean>;

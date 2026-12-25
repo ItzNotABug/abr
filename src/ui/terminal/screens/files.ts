@@ -1,7 +1,7 @@
-import type { Install } from '../../../appwrite/install';
+import type { Setup } from '../../../appwrite/install';
 import type { BackupFile } from '../../../archive/library';
 import { sum } from '../../../backup/backup';
-import { formatDuration, formatShortTime, formatSize } from '../../../format';
+import { formatShortTime, formatSize } from '../../../format';
 import { ago, plural, timeSince, volumeLabel } from '../../text';
 import type { Canvas, Rect } from '../canvas';
 import { Choice, hasItems } from '../choice';
@@ -20,7 +20,7 @@ import type { Screen, Status } from '../window';
 export function filesScreen(
     backups: BackupFile[],
     purpose: 'restore' | 'share',
-    install: Install | null,
+    setup: Setup | null,
     status: () => Status,
     onChoose: (file: BackupFile) => void,
     onBack: () => void,
@@ -53,7 +53,7 @@ export function filesScreen(
                 { x: x + left + 1, y, width: width - left - 1, height },
                 choice.selected,
                 purpose,
-                install,
+                setup,
             );
         },
         hints: () => [
@@ -83,7 +83,7 @@ function drawFile(
     rect: Rect,
     file: BackupFile,
     purpose: 'restore' | 'share',
-    install: Install | null,
+    setup: Setup | null,
 ): void {
     const { createdAt, details, encrypted, name, size } = file;
     const inner = canvas.panel(
@@ -96,10 +96,10 @@ function drawFile(
     if (details) {
         const sizes = Object.values(details.volumes);
         const version =
-            install?.version === details.appwrite
+            setup?.version === details.appwrite
                 ? ', the same as here'
-                : install
-                  ? `, here it’s ${install.version}`
+                : setup
+                  ? `, here it’s ${setup.version}`
                   : '';
         canvas.text(inner.x, y, `Appwrite ${details.appwrite}${version}`);
         canvas.text(
@@ -129,11 +129,11 @@ function drawFile(
     y = drawFacts(
         canvas,
         { ...inner, y },
-        purpose === 'share' ? shareFacts : restoreFacts(file, install),
+        purpose === 'share' ? shareFacts : restoreFacts(file, setup),
     );
     const missing =
-        purpose === 'restore' && install && details
-            ? install.volumes.filter((volume) => !(volume in details.volumes))
+        purpose === 'restore' && setup && details
+            ? setup.volumes.filter((volume) => !(volume in details.volumes))
             : [];
     if (missing.length && y < last - 1) {
         drawNote(
@@ -150,12 +150,11 @@ function drawFile(
 }
 
 function restoreFacts(
-    { createdAt, details, encrypted }: BackupFile,
-    install: Install | null,
+    { createdAt, encrypted }: BackupFile,
+    setup: Setup | null,
 ): Fact[] {
-    const off = details?.restoreDowntime;
     return [
-        ...(install && createdAt
+        ...(setup && createdAt
             ? [
                   {
                       label: 'You lose',
@@ -166,7 +165,7 @@ function restoreFacts(
             : []),
         {
             label: 'Downtime',
-            value: `until it’s done${off ? `, ${formatDuration(off)} last time` : ''}`,
+            value: 'until it’s done',
         },
         {
             label: 'Encrypted',

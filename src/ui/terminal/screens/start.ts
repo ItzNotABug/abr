@@ -406,7 +406,6 @@ const drawPreview: Record<CommandName, Preview> = {
                 { color: 'soft' },
             );
         }
-        const off = details?.restoreDowntime;
         drawFacts(canvas, canvas.panel(lower, 'This restore'), [
             ...(install && createdAt
                 ? [
@@ -419,7 +418,7 @@ const drawPreview: Record<CommandName, Preview> = {
                 : []),
             {
                 label: 'Downtime',
-                value: `until it’s done${off ? `, ${formatDuration(off)} last time` : ''}`,
+                value: 'until it’s done',
             },
             ...(encrypted
                 ? [{ label: 'Asks for', value: 'the backup’s passphrase' }]

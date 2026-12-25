@@ -13,8 +13,6 @@ export interface BackupDetails {
     downtime: number;
     /** How much was read while the file was written & how long that took, to estimate the next one. */
     writing: { bytes: number; duration: number };
-    /** How long Appwrite was off when this backup was restored, if it was. */
-    restoreDowntime?: number;
 }
 
 /** @param file the backup's path. */

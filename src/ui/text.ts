@@ -1,4 +1,5 @@
-import { composeKey } from '../appwrite/volumes';
+import { appwriteDir } from '../appwrite/compose';
+import { composeKey, project } from '../appwrite/volumes';
 import { lacksFiles, type BackupFile } from '../archive/library';
 import { sum } from '../backup/backup';
 import { engines } from '../databases';
@@ -82,13 +83,16 @@ export function lostChanges({ file, removal }: RestorePlan): string | null {
 /** What a restore leaves here, as labelled lines. */
 export function keptFacts({
     removal,
+    folder,
 }: RestorePlan): [label: string, value: string][] {
     const kept = [
         ...(removal.folder
             ? ['The appwrite folder, renamed to appwrite-old-…']
             : []),
-        ...(removal.filesNotInBackup.length
-            ? [`${removal.filesNotInBackup.join(', ')}, as the backup has none`]
+        ...(removal.filesNotInBackup.length || folder.moved.length
+            ? [
+                  `${[...removal.filesNotInBackup, ...folder.moved].join(', ')}, as the backup has none`,
+              ]
             : []),
         ...(removal.keepsBuilds
             ? ['Compiled functions and sites, this old backup has none']
@@ -106,7 +110,7 @@ export function missesOverride({
     return (
         lacksFiles(file) &&
         ![...contents.files, ...removal.filesNotInBackup].some((name) =>
-            name.startsWith('docker-compose.override.'),
+            name.includes('compose.override.'),
         )
     );
 }
@@ -114,12 +118,24 @@ export function missesOverride({
 export const noOverride =
     'This old backup holds no docker-compose.override.yml. If its server had one, put it into the appwrite folder.';
 
+/** What exactly is replaced: a server can have more than one Appwrite. */
+export function describeTarget({ removal }: RestorePlan): string {
+    return [
+        appwriteDir(),
+        `project ${project}`,
+        ...(removal.containers.length
+            ? [plural(removal.containers.length, 'container')]
+            : []),
+    ].join(', ');
+}
+
 /** What a restore does to this server, as labelled lines. */
 export function removalFacts(
     plan: RestorePlan,
 ): [label: string, value: string][] {
-    const { contents, removal, current } = plan;
-    const facts: [string, string][] = [];
+    const { contents, removal, current, otherServices } = plan;
+    const facts: [string, string][] = [['Server', describeTarget(plan)]];
+    if (removal.problem) facts.push(['Problem', removal.problem]);
     if (removal.volumes.length) {
         facts.push([
             'Deleted',
@@ -133,6 +149,7 @@ export function removalFacts(
         facts.push(['', `${lost}, for good. The backup doesn’t have it`]);
     }
     facts.push(...keptFacts(plan));
+    if (otherServices) facts.push(['Services', otherServices]);
     if (missesOverride(plan)) facts.push(['Missing', noOverride]);
     facts.push([
         'Restored',

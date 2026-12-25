@@ -10,14 +10,13 @@ import {
 } from './compose';
 import { isAppwriteVolume, skippedVolumes } from './volumes';
 
-/** What's installed in the `appwrite` folder, & what of it goes into a backup. */
-export interface Install {
+/** What the `appwrite` folder sets up, & what of it goes into a backup. */
+export interface Setup {
     project: string;
     /** From the main service's image, e.g. `2.8.1`. */
     version: string;
     /** The services Compose starts, without those of other profiles. */
     services: string[];
-    databases: InstalledDatabase[];
     /** Volumes to back up. */
     volumes: string[];
     /** Volumes left out on purpose, see {@link skippedVolumes}. */
@@ -28,12 +27,28 @@ export interface Install {
     notCovered: string[];
 }
 
+/** An install that ABR can back up, as it knows its databases. */
+export interface Install extends Setup {
+    databases: InstalledDatabase[];
+}
+
 /** Whether there's an install in the current folder. */
 export function isInstalled(): boolean {
     return requiredFiles.every((name) =>
         fs.existsSync(path.join(appwriteDir(), name)),
     );
 }
+
+/** In the folder from the start of a restore until all data is back. */
+export const unfinishedMark = '.abr-unfinished';
+
+/** Whether the last restore ended halfway. Appwrite may start then, but with an empty or incomplete database. */
+export function isUnfinished(): boolean {
+    return fs.existsSync(path.join(appwriteDir(), unfinishedMark));
+}
+
+export const unfinished =
+    'The last restore here didn’t finish, so this Appwrite is incomplete.';
 
 /** No backup & no restore without these. */
 export const requiredFiles = ['.env', 'docker-compose.yml'];
@@ -45,6 +60,9 @@ export async function readInstall(): Promise<Install> {
             'There’s no Appwrite in this folder.',
             'Run abr from the folder that contains the appwrite folder.',
         );
+    }
+    if (isUnfinished()) {
+        throw new AbrError(unfinished, 'Run "abr restore" again.');
     }
 
     let config: ComposeConfig;
@@ -62,45 +80,38 @@ export async function readInstall(): Promise<Install> {
 }
 
 /**
- * Picks what to back up from a Compose config.
+ * Picks what to back up from a Compose config. Fails if ABR can't back up its databases.
  *
  * @param config from {@link readCompose}.
  * @param dir the install's folder.
  */
 export function describeInstall(config: ComposeConfig, dir: string): Install {
-    const databases = findDatabases(config);
+    return { ...describeSetup(config, dir), databases: findDatabases(config) };
+}
 
+/** {@link describeInstall} without the databases, so also for installs that ABR can't back up. */
+export function describeSetup(config: ComposeConfig, dir: string): Setup {
     const volumes = Object.entries(config.volumes ?? {}).map(
         ([key, volume]) => ({ key, name: volume?.name ?? key }),
     );
     const skipped = volumes.filter(({ key }) => key in skippedVolumes);
     const others = volumes.filter((volume) => !skipped.includes(volume));
-    const mounts = findMounts(config, dir);
+    const { files, notCovered } = findFiles(config, dir);
 
     return {
         project: config.name,
         version: imageTag(config.services.appwrite?.image),
-        databases,
         volumes: others
             .map(({ name }) => name)
             .filter((name) => isAppwriteVolume(name)),
         skipped: skipped.map(({ name }) => name),
         services: Object.keys(config.services),
-        files: [
-            ...new Set(
-                ['.env', ...composeFiles(dir), ...mounts.files]
-                    .map((file) => insideOf(dir, path.resolve(dir, file)))
-                    .filter((file) => file !== null),
-            ),
-        ],
+        files,
         notCovered: [
             ...others
                 .filter(({ name }) => !isAppwriteVolume(name))
                 .map(({ name }) => `the volume ${name}`),
-            ...composeFiles(dir)
-                .filter((file) => !insideOf(dir, path.resolve(dir, file)))
-                .map((file) => `the Compose file ${file}`),
-            ...mounts.notCovered,
+            ...notCovered,
         ],
     };
 }
@@ -156,24 +167,26 @@ function unknownDatabase(adapter: string | null | undefined): AbrError {
     );
 }
 
-/** The files & folders services mount from the server. Files in the `appwrite` folder are backed up. */
-function findMounts(config: ComposeConfig, dir: string) {
-    const files: string[] = [];
-    const notCovered: string[] = [];
-    const add = (source: string, user: string) => {
+/**
+ * The files an install needs, & what else it uses. Compose doesn't tell all it reads, e.g. for `env_file` & `include`,
+ * so every file directly in the folder is one of them.
+ */
+function findFiles(config: ComposeConfig, dir: string) {
+    const files = new Set(filesIn(dir));
+    const notCovered = new Map<string, Set<string>>();
+    const add = (source: string, user?: string) => {
         const kind = statKind(source);
         const inside = insideOf(dir, source);
-        if (kind === 'file' && inside) files.push(inside);
+        if (kind === 'file' && inside) files.add(inside);
         // the socket is Docker's own & `/tmp` holds nothing to keep.
         else if (kind !== 'other' && source !== '/tmp') {
-            notCovered.push(`the ${kind} ${source}, used by ${user}`);
+            const users = notCovered.get(source) ?? new Set();
+            notCovered.set(source, user ? users.add(user) : users);
         }
     };
 
-    for (const [name, service] of Object.entries(config.services)) {
-        for (const { type, source } of service.volumes ?? []) {
-            if (type === 'bind' && source) add(source, name);
-        }
+    for (const file of composeFiles(dir)) {
+        add(path.resolve(dir, file), 'Compose');
     }
     for (const { file } of [
         ...Object.values(config.configs ?? {}),
@@ -181,7 +194,46 @@ function findMounts(config: ComposeConfig, dir: string) {
     ]) {
         if (file) add(file, 'Compose');
     }
-    return { files, notCovered: [...new Set(notCovered)] };
+    for (const [name, { volumes, build }] of Object.entries(config.services)) {
+        for (const { type, source } of volumes ?? []) {
+            if (type === 'bind' && source) add(source, name);
+        }
+        if (build?.context) add(build.context, name);
+    }
+    // folders & large files that nothing mounts are at least named.
+    for (const name of fs.readdirSync(dir).sort()) {
+        const target = path.join(dir, name);
+        if (!files.has(name) && !notCovered.has(target)) {
+            if (statKind(target) === 'file') notCovered.set(target, new Set());
+            else add(target);
+        }
+    }
+
+    return {
+        files: [...files],
+        notCovered: [...notCovered].map(
+            ([source, users]) =>
+                `the ${statKind(source)} ${source}${users.size ? `, used by ${[...users].join(' and ')}` : ''}`,
+        ),
+    };
+}
+
+/** Larger files are something else, e.g. a dump that someone put there. */
+const largestFile = 10 * 1024 * 1024;
+
+/** The files directly in an install's folder, without large ones. */
+export function filesIn(dir: string): string[] {
+    if (!fs.existsSync(dir)) return [];
+    return fs
+        .readdirSync(dir)
+        .sort()
+        .filter((name) => {
+            if (name === unfinishedMark) return false;
+            const stat = fs.statSync(path.join(dir, name), {
+                throwIfNoEntry: false,
+            });
+            return stat?.isFile() && stat.size <= largestFile;
+        });
 }
 
 /** `other` includes what isn't there or can't be read. */
@@ -196,20 +248,22 @@ function statKind(target: string): 'file' | 'folder' | 'other' {
 
 /** `target` relative to `dir`, `null` if it's elsewhere. Compose may have resolved a symlinked folder. */
 export function insideOf(dir: string, target: string): string | null {
-    const real = (name: string) => {
-        try {
-            return fs.realpathSync(name);
-        } catch {
-            return name;
-        }
-    };
     const relative = path.relative(
-        real(dir),
-        path.join(real(path.dirname(target)), path.basename(target)),
+        realPath(dir),
+        path.join(realPath(path.dirname(target)), path.basename(target)),
     );
     return relative.startsWith('..') || path.isAbsolute(relative)
         ? null
         : relative;
+}
+
+/** Without symlinks, or as it is if there's nothing. */
+export function realPath(name: string): string {
+    try {
+        return fs.realpathSync(name);
+    } catch {
+        return name;
+    }
 }
 
 function imageTag(image = ''): string {

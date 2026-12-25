@@ -1,4 +1,3 @@
-import * as path from 'node:path';
 import { docker, requireImage } from '../docker/docker';
 import { Temporary } from '../docker/temporary';
 
@@ -34,15 +33,15 @@ export async function hostOwner(): Promise<string> {
     return `${process.getuid()}:${process.getgid?.() ?? 0}`;
 }
 
-/** Runs a command as root in the folder of `target`, for files that containers created as root. */
+/** Runs a command as root in a folder, for files that containers created as root. */
 export async function asRoot(
-    target: string,
+    folder: string,
     command: [string, ...string[]],
 ): Promise<void> {
     await new Temporary().run({
         image: helperImage,
         role: 'files',
-        mounts: [`${path.dirname(target)}:/target`],
+        mounts: [`${folder}:/target`],
         flags: ['-w', '/target'],
         command,
     });

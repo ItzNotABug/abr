@@ -1,4 +1,7 @@
-/** Appwrite's own volumes under the default Compose project. */
+/** The default Compose project, the only one ABR works with: it's in the names of the volumes. */
+export const project = 'appwrite';
+
+/** Appwrite's own volumes under it. */
 const projectVolume = /^appwrite_appwrite-[a-z0-9-]+$/;
 
 /** Compiled functions & sites. Since Appwrite 2.0 this volume has a fixed name, without the project in front. */
@@ -24,6 +27,9 @@ export function composeKey(name: string): string {
 
 /** The volume with previews of files. Each is made again when an app asks for it. */
 export const cacheVolume = volumeName('appwrite-cache');
+
+/** The volume with queued jobs, among others. */
+export const redisVolume = volumeName('appwrite-redis');
 
 /** Compose keys of volumes that aren't backed up, with what's in them. */
 export const skippedVolumes: Record<string, string> = {

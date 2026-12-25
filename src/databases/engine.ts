@@ -61,6 +61,8 @@ export abstract class DatabaseEngine {
     readonly holdsProjects: boolean = true;
     /** The folder that snapshots hold instead of data files, loaded again by {@link loadDump}. */
     readonly dump: string | null = null;
+    /** The most a dump usually takes of its database's size on the disk, to tell whether a backup fits. */
+    readonly dumpShare: number = 0.25;
     /** The bytes that loading the dump takes on the disk for a while, besides the data. */
     readonly loadSpace: number = 0;
     /** The file that ABR before 0.2 wrote instead, which still has to load. */

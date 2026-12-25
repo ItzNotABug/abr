@@ -126,7 +126,7 @@ export function errorScreen(
             if (height < 4) return;
             drawLastLog(
                 canvas,
-                { ...body, y: body.y + body.height - height, height },
+                { ...body, y, height },
                 job.log.filter(({ isWarning }) => !isWarning),
             );
         },

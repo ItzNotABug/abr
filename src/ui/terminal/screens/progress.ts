@@ -76,8 +76,8 @@ function drawNumber(canvas: Canvas, { x, y }: Rect, job: Job): number {
             'accent',
         );
         canvas.text(end + 1, y + 2, '%', { color: 'accent' });
-        // a fixed place, so that nothing jumps at 10%.
-        words = x + 16;
+        // a fixed place, so that nothing jumps at 10% & 100% fits.
+        words = x + 18;
     }
     canvas.text(words, y, headline(job), { bold: true });
     canvas.text(words, y + 1, amountText(job), { color: 'soft' });

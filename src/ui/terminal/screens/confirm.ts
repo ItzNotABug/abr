@@ -75,8 +75,18 @@ export function confirmScreen(
                 : { mark: '✓', text: 'The backup is fine', color: 'good' },
         draw(canvas, rect) {
             const isSmall = canvas.size === 'small';
-            const tables = { small: 8, medium: 11, large: 17 }[canvas.size];
-            drawTables(canvas, { ...rect, height: tables }, plan, deletes);
+            const rows = compare(plan);
+            const tables = Math.min(
+                { small: 8, medium: 11, large: 17 }[canvas.size],
+                rows.length + (isSmall ? 2 : 3),
+            );
+            drawTables(
+                canvas,
+                { ...rect, height: tables },
+                plan,
+                rows,
+                deletes,
+            );
 
             let y = rect.y + tables + (isSmall ? 0 : 1);
             const lost = lostChanges(plan);
@@ -84,12 +94,14 @@ export function confirmScreen(
                 drawTimeLine(canvas, { ...rect, y }, file.createdAt, lost);
                 y += isSmall ? 2 : 3;
             }
-            const answers = rect.y + rect.height - 6;
-            drawFacts(
+            const lowest = rect.y + rect.height - 6;
+            const end = drawFacts(
                 canvas,
-                { ...rect, y, height: answers - y },
+                { ...rect, y, height: lowest - y },
                 facts(plan, deletes),
             );
+            // right below the facts, also in a tall window.
+            const answers = Math.min(lowest, end + 1);
             drawAnswers(
                 canvas,
                 { ...rect, y: answers, height: 6 },
@@ -172,6 +184,7 @@ function drawTables(
     canvas: Canvas,
     { x, y, width, height }: Rect,
     plan: RestorePlan,
+    rows: Row[],
     deletes: boolean,
 ): void {
     const { file, contents, current } = plan;
@@ -195,7 +208,6 @@ function drawTables(
         `Put back: ${file.createdAt ? formatShortTime(file.createdAt).trim() : 'the backup'}`,
         { right: formatSize(sum(contents.volumes.values())) },
     );
-    const rows = compare(plan);
     const shown = rows.slice(
         0,
         rows.length > left.height ? left.height - 1 : left.height,

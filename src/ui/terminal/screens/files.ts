@@ -143,7 +143,7 @@ function drawFile(
             `${missing.map(volumeLabel).join(', ')}, here but not in this backup, is lost for good.`,
         );
     }
-    canvas.text(inner.x, last, name.replace(/\.tar/, ' UTC$&'), {
+    canvas.text(inner.x, last, `${name}, time in UTC`, {
         color: 'muted',
         max: inner.width,
     });

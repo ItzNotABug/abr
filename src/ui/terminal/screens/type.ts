@@ -43,6 +43,8 @@ export function typeScreen(
             const isSmall = canvas.size === 'small';
             const left = isSmall ? 38 : Math.floor(width * 0.41);
             const upper = isSmall ? 10 : 15;
+            // as tall as their texts, a tall window doesn't stretch them.
+            const lower = Math.min(height - upper, 12);
             const right = { x: x + left + 1, width: width - left - 1 };
             drawOptions(
                 canvas,
@@ -61,13 +63,13 @@ export function typeScreen(
             );
             drawThisBackup(
                 canvas,
-                { x, y: y + upper, width: left, height: height - upper },
+                { x, y: y + upper, width: left, height: lower },
                 overview,
                 { type: choice.selected.type, encrypt },
             );
             drawBenefits(
                 canvas,
-                { ...right, y: y + upper, height: height - upper },
+                { ...right, y: y + upper, height: lower },
                 choice.selected.type,
             );
         },

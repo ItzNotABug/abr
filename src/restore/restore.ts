@@ -158,7 +158,7 @@ export async function restoreBackup(
         ...dumps.map(({ name }) => `Load ${name}`),
         'Start Appwrite',
     ]);
-    progress.volumes(sizes);
+    progress.volumes(sizes, new Set(dumps.map(({ volume }) => volume)));
 
     const temporary = new Temporary();
     let startedAt = Date.now();
@@ -200,7 +200,10 @@ export async function restoreBackup(
                             (engine) => engine.volume === volume,
                         );
                         // these are only there once they're loaded.
-                        if (!isDump) progress.moved(volume, bytes);
+                        if (isDump) return;
+                        // tar's headers count too.
+                        const size = sizes.get(volume) ?? 0;
+                        progress.moved(volume, Math.min(bytes, size));
                     }),
                 });
                 for (const [volume, size] of sizes) {
@@ -302,6 +305,7 @@ async function loadDumps(
         progress.next();
         await engine.loadDump(database, {
             ...options,
+            volume: engine.volume,
             onProgress: (share) => progress.moved(engine.volume, share * size),
         });
         progress.moved(engine.volume, size);

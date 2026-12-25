@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { backupTypes, type BackupType } from './backup/types';
 import type { BackupCommand } from './commands/backup';
 import type { RestoreCommand } from './commands/restore';
+import type { ScheduleCommand } from './commands/schedule';
 import type { ShareCommand } from './commands/share';
 import { UsageError } from './errors';
 
@@ -10,6 +11,7 @@ export type Command =
     | { name: 'help' }
     | { name: 'version' }
     | { name: 'backup'; options: BackupCommand }
+    | { name: 'schedule'; options: ScheduleCommand }
     | { name: 'restore'; options: RestoreCommand }
     | { name: 'share'; options: ShareCommand };
 
@@ -18,6 +20,7 @@ Run it from the folder that contains the appwrite folder.
 
   abr                      Shows what's installed and what you can do
   abr backup               Saves everything to a file in backups/
+  abr schedule             Does that every day, or turns it off
   abr restore              Replaces the current install with a backup
   abr share                Shares an encrypted backup through a temporary link
 
@@ -25,6 +28,13 @@ Backup
   --type <type>            hot (no downtime), semi-hot (paused) or cold (stopped)
   --encrypt                Encrypts with a passphrase, --no-encrypt doesn't ask
   --yes                    Goes ahead even if the disk may be too small
+  --keep <n>               Marks it as scheduled, and keeps the newest n of those
+
+Schedule
+  --daily <time>           When, in the server's time, e.g. 03:00
+  --type, --encrypt        As above. Hot and encrypted by default
+  --keep <n>               How many scheduled backups stay, 7 by default
+  --off                    Turns it off. Backups stay
 
 Restore
   --file <name>            The backup to restore
@@ -47,16 +57,33 @@ export function parseCommand(args: string[]): Command {
 
     const [name, ...rest] = positionals;
     if (rest.length) throw unknown(rest.join(' '));
-    const { type, encrypt, yes, file, expires } = values;
+    const { type, encrypt, yes, file, expires, daily, keep, off } = values;
     switch (name) {
         case undefined:
             allow(values, []);
             return { name: 'start' };
         case 'backup':
-            allow(values, ['type', 'encrypt', 'yes']);
+            allow(values, ['type', 'encrypt', 'yes', 'keep']);
             return {
                 name,
-                options: { type: parseType(type), encrypt, yes },
+                options: {
+                    type: parseType(type),
+                    encrypt,
+                    yes,
+                    keep: parseKeep(keep),
+                },
+            };
+        case 'schedule':
+            allow(values, off ? ['off'] : ['daily', 'type', 'encrypt', 'keep']);
+            return {
+                name,
+                options: {
+                    off,
+                    daily: parseDaily(daily),
+                    type: parseType(type),
+                    encrypt,
+                    keep: parseKeep(keep),
+                },
             };
         case 'restore':
             allow(values, ['file', 'yes']);
@@ -81,6 +108,9 @@ function parse(args: string[]) {
                 yes: { type: 'boolean' },
                 file: { type: 'string' },
                 expires: { type: 'string' },
+                daily: { type: 'string' },
+                keep: { type: 'string' },
+                off: { type: 'boolean' },
                 help: { type: 'boolean', short: 'h' },
                 version: { type: 'boolean', short: 'v' },
             },
@@ -108,6 +138,23 @@ function parseType(type: string | undefined): BackupType['id'] | undefined {
         );
     }
     return known?.id;
+}
+
+function parseDaily(daily: string | undefined): string | undefined {
+    if (daily !== undefined && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(daily)) {
+        throw new UsageError(
+            `"${daily}" isn’t a time for --daily.`,
+            'Use e.g. 03:00 or 22:30, in the server’s time.',
+        );
+    }
+    return daily?.padStart(5, '0');
+}
+
+function parseKeep(keep: string | undefined): number | undefined {
+    if (keep !== undefined && !/^[1-9]\d{0,3}$/.test(keep)) {
+        throw new UsageError(`--keep needs a number from 1 on, not "${keep}".`);
+    }
+    return keep === undefined ? undefined : Number(keep);
 }
 
 const hint = 'See "abr --help".';

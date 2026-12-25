@@ -39,6 +39,8 @@ export interface CopyOptions {
     /** Removes what the copy needed. */
     temporary: Temporary;
     signal: AbortSignal;
+    /** What it's copied or loaded into. */
+    volume: string;
     /** Gets how much of the database is copied or loaded, from 0 to 1. */
     onProgress: (share: number) => void;
 }
@@ -46,7 +48,7 @@ export interface CopyOptions {
 /**
  * What ABR has to know about a database. One subclass per database, listed in `index.ts`.
  *
- * A snapshot restores like a plain copy of the volume, unless the engine has a {@link dump}.
+ * A snapshot restores like a plain copy of the volume, unless it holds a {@link dump}.
  */
 export abstract class DatabaseEngine {
     /** Its value of `_APP_DB_ADAPTER`. */
@@ -59,9 +61,11 @@ export abstract class DatabaseEngine {
 
     /** Whether it can be the database with Appwrite's own data, so that a backup is worthless without one. */
     readonly holdsProjects: boolean = true;
-    /** The folder that snapshots hold instead of data files, loaded again by {@link loadDump}. */
+    /** The folder that a snapshot can hold instead of data files, loaded again by {@link loadDump}. */
     readonly dump: string | null = null;
-    /** The most a dump usually takes of its database's size on the disk, to tell whether a backup fits. */
+    /** What a hot backup does with it: freeze it in place, copy its files or dump it. How far a dump is can't be told in bytes. */
+    abstract readonly method: 'snapshot' | 'copy' | 'dump';
+    /** The most a dump or copy usually takes of its database's size on the disk, to tell whether a backup fits. */
     readonly dumpShare: number = 0.25;
     /** The bytes that loading the dump takes on the disk for a while, besides the data. */
     readonly loadSpace: number = 0;
@@ -119,7 +123,7 @@ export abstract class DatabaseEngine {
             const reason = error instanceof Error ? error.message : error;
             throw new AbrError(
                 `${this.name} could not be copied: ${reason}`,
-                'Choose "Pause it" (semi-hot) instead, it needs no dumps.',
+                'Choose "Pause it" (semi-hot) instead, it needs no copy first.',
                 { cause: error },
             );
         }
@@ -162,22 +166,20 @@ export abstract class DatabaseEngine {
     }
 
     /**
-     * Runs the database's own tools next to it, with its network & data, writing into a new volume at `/snapshot`.
+     * Runs the database's own tools next to it, with its network & data, writing into an empty volume at `/snapshot`.
      *
      * @returns that volume, as the snapshot.
      */
     protected async copyWithTools(
         live: LiveDatabase,
-        { temporary, signal }: CopyOptions,
+        { temporary, signal, volume }: CopyOptions,
         tools: CheckedCopy & {
-            args?: string[];
             /** Passed on by name, so that secrets stay out of `ps`. */
             env: Record<string, string>;
             /** Gets stderr line by line, returns `true` for lines that aren't errors. */
             onNote?: (line: string) => boolean;
         },
     ): Promise<Snapshot> {
-        const volume = await temporary.volume(this.id);
         const { env } = tools;
         const output = await temporary.run(
             {
@@ -194,9 +196,7 @@ export abstract class DatabaseEngine {
                 command: [
                     'bash',
                     '-c',
-                    `set -eo pipefail\n${checkedCopy(tools)}\n: > /snapshot/${this.dump}/${completeMark}\ndu -sb /snapshot`,
-                    'bash',
-                    ...(tools.args ?? []),
+                    `set -eo pipefail\n${checkedCopy(tools)}\n[ ! -d /snapshot/${this.dump} ] || : > /snapshot/${this.dump}/${completeMark}\ndu -sb /snapshot`,
                 ],
             },
             { signal, env, onNote: tools.onNote },

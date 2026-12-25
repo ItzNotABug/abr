@@ -1,7 +1,5 @@
 import { volumeName } from '../appwrite/volumes';
-import { dockerList } from '../docker/docker';
 import { AbrError } from '../errors';
-import { DumpProgress, parseSizes } from './dump-progress';
 import {
     DatabaseEngine,
     type InstalledDatabase,
@@ -9,22 +7,25 @@ import {
     type Snapshot,
     type CopyOptions,
 } from './engine';
-import splitDump from './split-dump.pl' with { type: 'text' };
 
 /** Files next to the data that its image needs, for its healthcheck & upgrades. */
 const extraFiles =
     '.my-healthcheck.cnf mysql_upgrade_info mariadb_upgrade_info multi-master.info';
 
 /**
- * Dumped as SQL in one transaction, so all tables are as of one moment. About half as large as its files in the backup,
- * as the indexes are made again. Its tables come in parts that restores load side by side.
+ * Copied as files by `mariadb-backup`, with the indexes, so a restore only unpacks it like any other volume.
+ * About twice as large as a dump in the backup.
  */
 export class MariaDB extends DatabaseEngine {
     readonly id = 'mariadb';
     readonly name = 'MariaDB';
     readonly volume = volumeName('appwrite-mariadb');
     readonly dataDir = '/var/lib/mysql';
+    readonly method = 'copy';
+    /** From ABR 0.2.0-beta.1, which had to insert every row again. */
     override readonly dump = 'mariadb.dump';
+    // a whole copy, compressed only in the backup.
+    override readonly dumpShare = 1;
     // the log of the temporary server.
     override readonly loadSpace = 512 * 1024 * 1024;
 
@@ -38,42 +39,49 @@ export class MariaDB extends DatabaseEngine {
         if (!password) {
             throw new AbrError('its container has no root password.');
         }
-        const env = { MYSQL_PWD: password };
-        const progress = new DumpProgress(
-            await tableSizes(live, env).catch(() => new Map()),
-            options.onProgress,
-        );
-
+        // each table's definition & data. Those of a change that's under way don't count.
+        const tables =
+            "find . \\( -name '*.frm' -o -name '*.ibd' \\) ! -name '#sql*'";
+        let copied = 0;
         return this.copyWithTools(live, options, {
-            env,
-            args: [splitDump],
-            script: `dump() {
-  rm -rf /snapshot/${this.dump}
-  mkdir /snapshot/${this.dump}
-  # exits with an error if anything can't be read.
-  mariadb-dump --host=127.0.0.1 --port=3306 --user=root --default-character-set=utf8mb4 --all-databases --single-transaction --skip-lock-tables --quick --max-allowed-packet=1G --no-autocommit --hex-blob --routines --triggers --events --flush-privileges 2>/tmp/error | perl -e "$1" /snapshot/${this.dump}
+            env: { MYSQL_PWD: password },
+            script: `ulimit -n "$(ulimit -Hn)"
+# tables come & go meanwhile, then du fails, but what it counted is right.
+total=$(du -sb ${this.dataDir} 2>/dev/null | cut -f1 || true)
+while sleep 1; do echo "@$(du -sb /snapshot 2>/dev/null | cut -f1) \${total:-0}" >&2; done &
+# half of the cores, the others are for Appwrite.
+threads=$((($(nproc) + 1) / 2))
+# checks every page on the way. Reads the server's log often, as the server's last writes wait for that.
+copy() {
+  find /snapshot -mindepth 1 -delete
+  mariadb-backup --backup --parallel=$threads --log-copy-interval=100 --target-dir=/snapshot --host=127.0.0.1 --port=3306 --user=root > /tmp/log 2>&1
 }
-# fails if a table is changed or deleted before it's dumped, so all of it again: only one transaction is one moment.
-dump "$1" || dump "$1" || dump "$1" || { cat /tmp/error >&2; exit 1; }
+fail() { tail -n 20 /tmp/log >&2; exit 1; }
+# fails if the server writes more in a moment than its log holds, so all of it again.
+copy || copy || copy || fail
+kill $!
+# applies what was written meanwhile. A copy that can't be repaired like this fails now, not in a restore.
+mariadb-backup --prepare --target-dir=/snapshot > /tmp/log 2>&1 || fail
 cd ${this.dataDir}
 for file in ${extraFiles}; do
-  [ ! -f "$file" ] || cp -p "$file" /snapshot/${this.dump}/
-done`,
-            tables: `mariadb --host=127.0.0.1 --port=3306 --user=root --default-character-set=utf8mb4 -N -r -e "SELECT CONCAT('\\\`', REPLACE(table_schema, '\\\`', '\\\`\\\`'), '\\\`.\\\`', REPLACE(table_name, '\\\`', '\\\`\\\`'), '\\\`') FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('mysql', 'sys', 'information_schema', 'performance_schema')"`,
-            copied: `cd /snapshot/${this.dump}
-zstd -tq *.zst
-zstd -dcq last.sql.zst | tail -n 1 | grep -q '^-- Dump completed' || { echo 'the dump has no end.' >&2; exit 1; }
-cat tables`,
+  [ ! -f "$file" ] || cp -p "$file" /snapshot/
+done
+chown -R mysql:mysql /snapshot`,
+            tables: `cd ${this.dataDir} && ${tables}`,
+            copied: `cd /snapshot && ${tables}`,
             onNote(line) {
-                const [, bytes, table] = /^@(\d+) (.+)$/.exec(line) ?? [];
-                if (table) progress.at(table, Number(bytes));
-                return Boolean(table);
+                const [, bytes, total] = /^@(\d+) (\d+)$/.exec(line) ?? [];
+                // another try starts at 0 again.
+                if (Number(total))
+                    copied = Math.max(copied, Number(bytes) / Number(total));
+                if (total) options.onProgress(Math.min(1, copied));
+                return Boolean(total);
             },
         });
     }
 
     /**
-     * Loads it with a temporary server that never waits for the disk. If that fails, the restore is run again.
+     * Loads an old dump with a temporary server that never waits for the disk. If that fails, the restore is run again.
      * None of its settings stay, Appwrite's own server starts after it was shut down cleanly.
      */
     override async loadDump(
@@ -126,28 +134,4 @@ sync -f .`,
             },
         );
     }
-}
-
-/** The bytes of each table's rows, without its indexes. */
-async function tableSizes(
-    { container }: LiveDatabase,
-    env: Record<string, string>,
-): Promise<Map<string, number>> {
-    return parseSizes(
-        await dockerList(
-            [
-                'exec',
-                '--env',
-                'MYSQL_PWD',
-                container,
-                'mariadb',
-                '--user=root',
-                '--batch',
-                '--skip-column-names',
-                '--execute',
-                "SELECT CONCAT(IFNULL(data_length, 0), ' ', table_name) FROM information_schema.tables WHERE table_schema NOT IN ('mysql', 'sys', 'information_schema', 'performance_schema')",
-            ],
-            { env },
-        ),
-    );
 }

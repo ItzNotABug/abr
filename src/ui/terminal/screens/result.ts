@@ -12,6 +12,7 @@ import { drawWarnings } from './progress';
 
 const failures = {
     backup: 'The backup failed',
+    schedule: 'The schedule isn’t saved',
     restore: 'The restore failed',
     share: 'Sharing failed',
 };
@@ -95,17 +96,19 @@ function closing(
 function drawFinishedMap(
     canvas: Canvas,
     rect: Rect,
-    { sizes, done, command }: Job,
+    { sizes, done, estimated, command }: Job,
 ): number {
     if (!sizes.size || rect.height < 7) return rect.y;
     const height = Math.min(rect.height, mapRows + 2);
     const inner = canvas.panel(
         { ...rect, height },
         command === 'restore' ? 'Restored' : 'Saved',
-        { right: `${sizes.size} of ${sizes.size}` },
+        {
+            right: `${sizes.size} of ${sizes.size}${command === 'restore' ? '' : ', before compression'}`,
+        },
     );
     const map = { ...inner, y: rect.y + 1, height: height - 2 };
-    drawMovingMap(canvas, map, sizes, done);
+    drawMovingMap(canvas, map, sizes, done, estimated);
     return rect.y + height;
 }
 

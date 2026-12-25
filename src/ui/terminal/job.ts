@@ -27,6 +27,7 @@ export class Job implements Progress {
     readonly log: LogEntry[] = [];
     sizes = new Map<string, number>();
     readonly done = new Map<string, number>();
+    estimated = new Set<string>();
     /** Bytes moved in each second. */
     readonly speeds: number[] = [];
     state: AppwriteState = 'running';
@@ -69,16 +70,21 @@ export class Job implements Progress {
 
     /** How much of the whole job is done, `null` while nothing tells. */
     get share(): number | null {
-        const { done, total } = this.amounts ?? { done: 0, total: 0 };
+        const { done, total } = this.#add([...this.sizes.keys()]);
         return total ? Math.min(1, done / total) : null;
     }
 
-    /** The bytes behind {@link share}. */
-    get amounts(): { done: number; total: number } | null {
-        if (this.sizes.size === 0) return this.#part;
+    /** The bytes that were really copied, so without estimated ones. */
+    get amounts(): { done: number; total: number } {
+        const volumes = [...this.sizes.keys()];
+        return this.#add(volumes.filter((name) => !this.estimated.has(name)));
+    }
+
+    #add(volumes: string[]): { done: number; total: number } {
+        if (this.sizes.size === 0) return this.#part ?? { done: 0, total: 0 };
         return {
-            done: sum(this.done.values()),
-            total: sum(this.sizes.values()),
+            done: sum(volumes.map((name) => this.done.get(name) ?? 0)),
+            total: sum(volumes.map((name) => this.sizes.get(name) ?? 0)),
         };
     }
 
@@ -116,8 +122,9 @@ export class Job implements Progress {
         this.#part = { done, total };
     }
 
-    volumes(sizes: Map<string, number>): void {
+    volumes(sizes: Map<string, number>, estimated: Set<string>): void {
         this.sizes = sizes;
+        this.estimated = estimated;
         this.#movingSince = null;
         this.#sampled = { at: Date.now(), bytes: 0 };
         this.speeds.length = 0;
@@ -130,7 +137,10 @@ export class Job implements Progress {
         this.done.set(volume, bytes);
         if (!wasDone && bytes >= size) {
             const verb = this.command === 'restore' ? 'Restored' : 'Saved';
-            this.#write(`${verb} ${volumeLabel(volume)}, ${formatSize(size)}`);
+            const bytes = this.estimated.has(volume)
+                ? ''
+                : `, ${formatSize(size)}`;
+            this.#write(`${verb} ${volumeLabel(volume)}${bytes}`);
         }
     }
 
@@ -151,7 +161,7 @@ export class Job implements Progress {
     tick(): void {
         const seconds = Math.floor((Date.now() - this.#sampled.at) / 1000);
         if (seconds < 1 || this.#movingSince === null) return;
-        const bytes = this.amounts?.done ?? 0;
+        const bytes = this.amounts.done;
         const perSecond = Math.max(0, bytes - this.#sampled.bytes) / seconds;
         for (let i = 0; i < seconds; i++) this.speeds.push(perSecond);
         this.#sampled = { at: this.#sampled.at + seconds * 1000, bytes };

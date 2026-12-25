@@ -217,6 +217,10 @@ test('only Appwrite’s volumes are removed, & builds stay if an old backup has 
     const { volumes, keepsBuilds } = await findRemoval(full, current);
     expect(keepsBuilds).toBe(false);
     expect(volumes.map(({ name }) => name)).toContain('appwrite-builds');
+
+    // the name before Appwrite 2.0.
+    const before2 = contents(['appwrite_appwrite-builds']);
+    expect((await findRemoval(before2, current)).keepsBuilds).toBe(false);
 });
 
 describe('the folder from a backup', () => {

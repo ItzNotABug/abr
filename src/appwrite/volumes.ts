@@ -25,6 +25,11 @@ export function composeKey(name: string): string {
     return name === buildsVolume ? name : name.replace(/^appwrite_/, '');
 }
 
+/** Whether there are compiled functions & sites among these volumes, under the name of any version. */
+export function hasBuilds(volumes: ReadonlyMap<string, unknown>): boolean {
+    return volumes.has(buildsVolume) || volumes.has(volumeName(buildsVolume));
+}
+
 /** The volume with previews of files. Each is made again when an app asks for it. */
 export const cacheVolume = volumeName('appwrite-cache');
 

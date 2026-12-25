@@ -1,5 +1,5 @@
 import { appwriteDir } from '../appwrite/compose';
-import { buildsVolume, composeKey, project } from '../appwrite/volumes';
+import { composeKey, hasBuilds, project } from '../appwrite/volumes';
 import { lacksFiles, type BackupFile } from '../archive/library';
 import { sum } from '../backup/backup';
 import { engines } from '../databases';
@@ -117,14 +117,13 @@ export function missingFacts({
 }: RestorePlan): string[] {
     if (!lacksFiles(file)) return [];
     const files = [...contents.files, ...removal.filesNotInBackup];
-    const hasBuilds = contents.volumes.has(buildsVolume) || removal.keepsBuilds;
     return [
         ...(files.some((name) => name.includes('compose.override.'))
             ? []
             : [
                   'This old backup holds no docker-compose.override.yml. If its server had one, put it into the appwrite folder.',
               ]),
-        ...(hasBuilds
+        ...(hasBuilds(contents.volumes) || removal.keepsBuilds
             ? []
             : [
                   'This old backup holds no compiled functions and sites. Deploy them again after the restore.',

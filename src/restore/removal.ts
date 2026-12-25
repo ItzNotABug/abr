@@ -4,6 +4,7 @@ import { appwriteDir } from '../appwrite/compose';
 import { filesIn } from '../appwrite/install';
 import {
     buildsVolume,
+    hasBuilds,
     cacheVolume,
     isAppwriteVolume,
     knownVolumes,
@@ -52,8 +53,7 @@ export async function findRemoval(
 
     // backups of ABR before 0.2 have no builds: replacing them with nothing would lose the only copy.
     const keepsBuilds =
-        !contents.volumes.has(buildsVolume) &&
-        allVolumes.includes(buildsVolume);
+        !hasBuilds(contents.volumes) && allVolumes.includes(buildsVolume);
     const kept = [
         ...Object.keys(skippedVolumes).map(volumeName),
         ...(setup?.skipped ?? []),

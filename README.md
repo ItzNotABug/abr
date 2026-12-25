@@ -72,11 +72,11 @@ Put the passphrase into a file that only root can read:
 sudo sh -c 'umask 077; cat > /root/.abr-passphrase' # type it, then press Enter and Ctrl+D
 ```
 
-Then add this with `sudo crontab -e`, with your own folder in place of `/srv`. It makes a backup every night at 3:
+Then add this with `sudo crontab -e`, with your own folder in place of `/root`. It makes a backup every night at 3:
 
 ```cron
 PATH=/usr/local/bin:/usr/bin:/bin
-0 3 * * * cd /srv && ABR_GPG_PASSPHRASE="$(cat /root/.abr-passphrase)" abr backup --type hot --encrypt >> /var/log/abr.log 2>&1
+0 3 * * * cd /root && ABR_GPG_PASSPHRASE="$(cat /root/.abr-passphrase)" abr backup --type hot --encrypt >> /var/log/abr.log 2>&1
 ```
 
 ABR never deletes old backups, so remove those you don't need. Keep a copy of the passphrase and of some backups on another

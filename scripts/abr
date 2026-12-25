@@ -1,0 +1,17 @@
+#!/bin/sh
+# Starts ABR's program for this system, which npm installs as a package of its own.
+# A shell script, not Node: it hands over completely, so signals reach ABR & cron needs no Node in its PATH.
+here=$(dirname "$(readlink -f "$0")")
+case $(uname -m) in
+    x86_64) cpu=x64 ;;
+    aarch64) cpu=arm64 ;;
+    *) cpu=$(uname -m) ;;
+esac
+name=abr-$(uname -s | tr '[:upper:]' '[:lower:]')-$cpu
+
+# npm puts it inside of this package or next to it.
+for folder in "$here/node_modules/@itznotabug" "$here/.."; do
+    [ -x "$folder/$name/abr" ] && exec "$folder/$name/abr" "$@"
+done
+echo "There’s no ABR for this system, $name isn’t installed. ABR runs on Linux & on Macs with Apple silicon." >&2
+exit 1

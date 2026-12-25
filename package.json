@@ -4,6 +4,7 @@
   "description": "Back up, restore and share your self-hosted Appwrite.",
   "author": "@itznotabug",
   "type": "module",
+  "private": true,
   "license": "Apache-2.0",
   "prettier": {
     "tabWidth": 4,
@@ -17,7 +18,8 @@
   "scripts": {
     "start": "bun src/main.ts",
     "check": "prettier --check . && tsc && bun test",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "build": "bun scripts/build.ts"
   },
   "dependencies": {
     "@opentui/core": "0.9.19",

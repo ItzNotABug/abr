@@ -233,7 +233,7 @@ export function drawVolumes(
     const size = (volume: string) => sizes?.get(volume) ?? 0;
     const sorted = [...volumes].sort((a, b) => size(b) - size(a));
     const old = canvas.size === 'large' ? before?.details?.volumes : undefined;
-    if (old && before?.createdAt) {
+    if (sizes && old && before?.createdAt) {
         const day = formatShortTime(before.createdAt).split(',')[0]?.trim();
         // in the empty row on top.
         canvas.textRight(x + width, y - 1, `since ${day}`, { color: 'muted' });

@@ -1,6 +1,6 @@
 {
   "name": "@itznotabug/abr",
-  "version": "0.2.0",
+  "version": "0.2.0-beta.1",
   "description": "Back up, restore and share your self-hosted Appwrite.",
   "author": "@itznotabug",
   "type": "module",

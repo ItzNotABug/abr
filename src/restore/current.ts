@@ -58,16 +58,14 @@ export async function readCurrent(): Promise<Current> {
     if (!setup && !isProven) {
         requireNone(containers.length > 0, volumes, problem);
     }
-    if (!isProven) await requireSameKey(containers, key);
+    // a person agreed to an unfinished restore, & it brought another key.
+    const isAgreed = isProven || isUnfinished();
+    if (!isAgreed) await requireSameKey(containers, key);
     return {
         setup,
         problem,
         containers: containers.map(({ name }) => name),
-        isUnsure:
-            !isProven &&
-            containers.length + volumes.length > 0 &&
-            // ABR itself replaced this one.
-            !isUnfinished(),
+        isUnsure: !isAgreed && containers.length + volumes.length > 0,
     };
 }
 

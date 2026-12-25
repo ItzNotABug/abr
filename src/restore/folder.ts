@@ -22,7 +22,7 @@ import {
     type ReadOptions,
 } from '../archive/reader';
 import { rename } from '../archive/writer';
-import type { DatabaseEngine, InstalledDatabase } from '../databases';
+import type { InstalledDatabase } from '../databases';
 import { hasImage } from '../docker/docker';
 import { AbrError, DockerError } from '../errors';
 
@@ -133,7 +133,7 @@ export async function checkFolder(
     if (missing.size || !config) throw incomplete(dir, [...missing]);
 
     return {
-        databases: findDatabases(config, dir, contents.dumps),
+        databases: findDatabases(config, dir, contents),
         images: [...images],
         // a folder brings along what's inside of it.
         moved: [...moved].filter(
@@ -187,14 +187,21 @@ function isFolder(target: string): boolean {
     return fs.statSync(target).isDirectory();
 }
 
-/** Where to load each dump. */
+/** Where to load each dump. Fails if the backup doesn't have Appwrite's own database. */
 function findDatabases(
     config: ComposeConfig,
     dir: string,
-    dumps: DatabaseEngine[],
+    { dumps, volumes }: BackupContents,
 ): InstalledDatabase[] {
-    if (!dumps.length) return [];
     const { databases } = describeInstall(config, dir);
+    // ABR 0.0.2 only knew MariaDB. With another database, it saved an empty volume & said nothing.
+    const main = databases.filter(({ isMain }) => isMain);
+    if (!main.some(({ engine }) => volumes.has(engine.volume))) {
+        throw new AbrError(
+            `The backup’s Appwrite uses ${main.map(({ engine }) => engine.name).join(' or ')}, but the backup has no copy of it.`,
+            'Pick another backup. Nothing was changed.',
+        );
+    }
     return dumps.map((engine) => {
         const found = databases.find((database) => database.engine === engine);
         if (found) return found;

@@ -63,16 +63,25 @@ function install(parent: string, files: string[] = []): string {
 }
 
 /** What Compose says about the install, whichever folder it's asked in. */
-function compose(config: Partial<ComposeConfig> = {}): void {
-    answer({
-        config: [
-            JSON.stringify({
-                name: 'appwrite',
-                services: { appwrite: { image: 'appwrite/appwrite:2.8.1' } },
-                ...config,
-            }),
-        ],
-    });
+function compose({ name = 'appwrite', services }: Partial<ComposeConfig> = {}) {
+    const config: ComposeConfig = {
+        name,
+        services: {
+            appwrite: { image: 'appwrite/appwrite:2.8.1' },
+            mariadb: {
+                volumes: [
+                    {
+                        type: 'volume',
+                        source: 'appwrite-mariadb',
+                        target: '/var/lib/mysql',
+                    },
+                ],
+            },
+            ...services,
+        },
+        volumes: { 'appwrite-mariadb': { name: 'appwrite_appwrite-mariadb' } },
+    };
+    answer({ config: [JSON.stringify(config)] });
 }
 
 const runsFrom = (dir: string) =>
@@ -142,6 +151,10 @@ describe('which Appwrite a restore replaces', () => {
         answer({ containers: [], volumes: ['appwrite_appwrite-mariadb'] });
         expect((await readCurrent()).isUnsure).toBe(true);
         fs.writeFileSync(`appwrite/${unfinishedMark}`, '');
+        expect((await readCurrent()).isUnsure).toBe(false);
+
+        // the restore ended after its folder with another key was in place, but before the containers were gone.
+        runsFrom('/usr/src/code/appwrite');
         expect((await readCurrent()).isUnsure).toBe(false);
     });
 
@@ -218,9 +231,9 @@ test('only Appwrite’s volumes are removed, & builds stay if an old backup has 
     expect(keepsBuilds).toBe(false);
     expect(volumes.map(({ name }) => name)).toContain('appwrite-builds');
 
-    // the name before Appwrite 2.0.
+    // the name before Appwrite 2.0, which ABR 0.0.2 saved for any version.
     const before2 = contents(['appwrite_appwrite-builds']);
-    expect((await findRemoval(before2, current)).keepsBuilds).toBe(false);
+    expect((await findRemoval(before2, current)).keepsBuilds).toBe(true);
 });
 
 describe('the folder from a backup', () => {
@@ -254,15 +267,43 @@ describe('the folder from a backup', () => {
                 },
             });
         withMounts(path.join(dir, 'data'), path.join(dir, 'init.sh'));
-        await expect(checkFolder(dir, contents([]))).rejects.toThrow(
-            'without extra.yml, init.sh,',
-        );
+        await expect(
+            checkFolder(dir, contents(['appwrite_appwrite-mariadb'])),
+        ).rejects.toThrow('without extra.yml, init.sh,');
 
         fs.writeFileSync(path.join(dir, 'extra.yml'), '');
         withMounts(path.join(dir, 'data'), path.join(current, 'certs'));
-        const folder = await checkFolder(dir, contents([]));
+        const folder = await checkFolder(
+            dir,
+            contents(['appwrite_appwrite-mariadb']),
+        );
         expect(folder.moved).toEqual(['data', 'certs']);
         expect(folder.images).toEqual(['appwrite/appwrite:2.8.1']);
+    });
+
+    test('is refused if the backup lacks the database that Appwrite uses', async () => {
+        const dir = stage();
+        compose({
+            services: {
+                appwrite: { environment: { _APP_DB_ADAPTER: 'mongodb' } },
+                mongodb: {
+                    volumes: [
+                        {
+                            type: 'volume',
+                            source: 'appwrite_appwrite-mongodb',
+                            target: '/data/db',
+                        },
+                    ],
+                },
+            },
+        });
+        // empty, from ABR 0.0.2.
+        const old = contents(['appwrite_appwrite-mariadb']);
+        await expect(checkFolder(dir, old)).rejects.toThrow(
+            'uses MongoDB, but the backup has no copy',
+        );
+        const full = contents(['appwrite_appwrite-mongodb']);
+        expect((await checkFolder(dir, full)).databases).toEqual([]);
     });
 
     test('takes the current one’s place, with what moves over', async () => {
@@ -299,7 +340,10 @@ describe('the folder from a backup', () => {
                 },
             },
         });
-        const { moved } = await checkFolder(dir, contents([]));
+        const { moved } = await checkFolder(
+            dir,
+            contents(['appwrite_appwrite-mariadb']),
+        );
         expect(moved).toEqual(['data']);
 
         const old = (await swapFolders(moved)) ?? '';
@@ -318,9 +362,9 @@ describe('the folder from a backup', () => {
         // on a new server, a few of its files aren't enough.
         fs.rmSync('appwrite', { recursive: true });
         stage(files);
-        await expect(checkFolder(dir, contents([]))).rejects.toThrow(
-            'without data,',
-        );
+        await expect(
+            checkFolder(dir, contents(['appwrite_appwrite-mariadb'])),
+        ).rejects.toThrow('without data,');
     });
 
     test('fits another folder than the one it’s from', async () => {
@@ -338,7 +382,10 @@ describe('the folder from a backup', () => {
             ),
         );
         compose({ services: { appwrite: { volumes: [mount('SOURCE')] } } });
-        const { formerDir } = await checkFolder(dir, contents([]));
+        const { formerDir } = await checkFolder(
+            dir,
+            contents(['appwrite_appwrite-mariadb']),
+        );
         expect(formerDir).toBe('/root/appwrite');
         expect(
             fs.readFileSync(path.join(dir, 'docker-compose.yml'), 'utf8'),

@@ -4,7 +4,6 @@ import { appwriteDir } from '../appwrite/compose';
 import { filesIn } from '../appwrite/install';
 import {
     buildsVolume,
-    hasBuilds,
     cacheVolume,
     isAppwriteVolume,
     knownVolumes,
@@ -49,9 +48,10 @@ export async function findRemoval(
         dockerList(['volume', 'ls', '-q']),
     ]);
 
-    // backups of ABR before 0.2 have no builds: replacing them with nothing would lose the only copy.
+    // backups of ABR before 0.2 don't have this volume: replacing it with nothing would lose the only copy.
     const keepsBuilds =
-        !hasBuilds(contents.volumes) && allVolumes.includes(buildsVolume);
+        !contents.volumes.has(buildsVolume) &&
+        allVolumes.includes(buildsVolume);
     const kept = [
         ...Object.keys(skippedVolumes).map(volumeName),
         ...(setup?.skipped ?? []),

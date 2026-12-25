@@ -1,5 +1,10 @@
 import { appwriteDir } from '../appwrite/compose';
-import { composeKey, hasBuilds, project } from '../appwrite/volumes';
+import {
+    buildsVolume,
+    composeKey,
+    hasBuilds,
+    project,
+} from '../appwrite/volumes';
 import { lacksFiles, type BackupFile } from '../archive/library';
 import { sum } from '../backup/backup';
 import { engines } from '../databases';
@@ -98,7 +103,9 @@ export function keptFacts({
               ]
             : []),
         ...(removal.keepsBuilds
-            ? ['Compiled functions and sites, this old backup has none']
+            ? [
+                  `The volume ${buildsVolume} with compiled functions and sites, as the backup has none`,
+              ]
             : []),
     ];
     return kept.map((value, i) => [i ? '' : 'Kept', value]);

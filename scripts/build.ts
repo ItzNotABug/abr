@@ -46,6 +46,8 @@ function writePackage(folder: string, content: object): void {
 }
 
 fs.rmSync(dist, { recursive: true, force: true });
+// OpenTUI's native library for every platform, not only this one.
+run('bun', ['install', '--frozen-lockfile', '--os=*', '--cpu=*']);
 for (const { os, cpu } of platforms) {
     const folder = `abr-${os}-${cpu}`;
     const output = ['--outfile', `dist/${folder}/abr`];

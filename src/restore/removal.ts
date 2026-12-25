@@ -27,6 +27,8 @@ export interface Removal {
     }[];
     /** What's wrong with the Appwrite that's here, if anything. */
     problem: string | null;
+    /** See {@link Current.isUnsure}. */
+    isUnsure: boolean;
     /** Whether there's an `appwrite` folder, which is kept under another name. */
     folder: boolean;
     /** The services that Compose starts now, `null` if there's no working install. */
@@ -40,7 +42,7 @@ export interface Removal {
 /** Finds what's in the way of a backup: the containers that run here, & Appwrite's volumes. */
 export async function findRemoval(
     contents: BackupContents,
-    { setup, problem, containers }: Current,
+    { setup, problem, containers, isUnsure }: Current,
 ): Promise<Removal> {
     const label = `label=com.docker.compose.project=${project}`;
     const [projectVolumes, allVolumes] = await Promise.all([
@@ -93,6 +95,7 @@ export async function findRemoval(
             })),
         ),
         problem,
+        isUnsure,
         folder: fs.existsSync(appwriteDir()),
         services: setup?.services ?? null,
         filesNotInBackup: (setup?.files ?? filesIn(appwriteDir())).filter(

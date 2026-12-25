@@ -143,12 +143,17 @@ export function describeTarget({ removal }: RestorePlan): string {
     ].join(', ');
 }
 
+/** For {@link Current.isUnsure}. */
+export const unsure =
+    'Nothing tells where this Appwrite was started. Go on only if it’s this folder’s.';
+
 /** What a restore does to this server, as labelled lines. */
 export function removalFacts(
     plan: RestorePlan,
 ): [label: string, value: string][] {
     const { contents, removal, current, otherServices } = plan;
     const facts: [string, string][] = [['Server', describeTarget(plan)]];
+    if (removal.isUnsure) facts.push(['Check', unsure]);
     if (removal.problem) facts.push(['Problem', removal.problem]);
     if (removal.volumes.length) {
         facts.push([

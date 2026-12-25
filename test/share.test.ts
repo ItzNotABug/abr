@@ -95,6 +95,8 @@ describe('the server', () => {
         const all = await get(`/example-token/${file.name}`);
         expect(all.status).toBe(200);
         expect(await all.text()).toBe(content);
+        // the last bytes can arrive before the server knows.
+        while (downloads.at(-1)?.state === 'running') await Bun.sleep(5);
         expect(downloads.at(-1)?.state).toBe('finished');
     });
 

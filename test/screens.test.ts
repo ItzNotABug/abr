@@ -96,8 +96,15 @@ const plan: RestorePlan = {
         filesNotInBackup: ['extra.yml', 'clickhouse-config.xml'],
         keepsBuilds: false,
         problem: null,
+        isUnsure: true,
     },
-    folder: { databases: [], services: [], images: ['one'], moved: ['data'] },
+    folder: {
+        databases: [],
+        services: [],
+        images: ['one'],
+        moved: ['data'],
+        formerDir: '/root/appwrite',
+    },
     otherServices:
         'Unlike before, Appwrite also starts one, two, three and doesn’t start four, five, six.',
 };

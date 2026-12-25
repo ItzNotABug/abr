@@ -1,7 +1,6 @@
 import { appwriteDir } from '../appwrite/compose';
 import { answers, start } from '../appwrite/stack';
 import { composeKey, project } from '../appwrite/volumes';
-import type { BackupDetails } from '../archive/details';
 import { backupsDir, type BackupFile } from '../archive/library';
 import {
     extractVolumes,
@@ -10,7 +9,7 @@ import {
 } from '../archive/reader';
 import { sum } from '../backup/backup';
 import type { InstalledDatabase } from '../databases';
-import { findShortage, measure, type Disk } from '../docker/disk';
+import { findShortage, measure } from '../docker/disk';
 import { docker, requireImage } from '../docker/docker';
 import { Temporary } from '../docker/temporary';
 import { AbrError, DockerError } from '../errors';
@@ -85,13 +84,8 @@ export async function planRestore(
     contents: BackupContents,
     { passphrase, interrupt }: RestoreOptions,
 ): Promise<RestorePlan> {
-    const removal = await findRemoval(contents, await readCurrent());
-    requireRemovable(removal);
-    const { sizes, docker: disk } = await measure(
-        removal.volumes.map(({ name }) => name),
-        backupsDir(),
-    );
-    requireSpace(contents, file.details, disk, sum(sizes.values()));
+    const removal = await findRemovable(contents);
+    const sizes = await requireSpace(file, contents, removal);
 
     const temporary = new Temporary();
     interrupt.onForce(() => temporary.removeNow());
@@ -111,11 +105,47 @@ export async function planRestore(
     };
 }
 
+/** What a backup replaces now. Fails if ABR can't remove all of it. */
+async function findRemovable(contents: BackupContents): Promise<Removal> {
+    const removal = await findRemoval(contents, await readCurrent());
+    const users = new Set(removal.volumes.flatMap(({ usedBy }) => usedBy));
+    if (users.size) {
+        throw new AbrError(
+            `Containers that aren’t part of Appwrite use its volumes: ${[...users].join(', ')}.`,
+            'If Appwrite builds a function or site, wait until it’s done. Otherwise remove them, then try again. Nothing was changed.',
+        );
+    }
+    return removal;
+}
+
+/**
+ * Looks again right before the deletion. Appwrite ran on while the question was open & images were downloaded, so a
+ * build may use a volume by now, or the disk is fuller.
+ */
+async function checkAgain({
+    file,
+    contents,
+    removal,
+}: RestorePlan): Promise<Removal> {
+    await requireSpace(file, contents, removal);
+    const found = await findRemovable(contents);
+    const known = removal.volumes.map(({ name }) => name);
+    const added = found.volumes.filter(({ name }) => !known.includes(name));
+    if (added.length) {
+        throw new AbrError(
+            `Appwrite has new volumes since ABR asked: ${added.map(({ name }) => name).join(', ')}.`,
+            'Start the restore again to see what it replaces. Nothing was changed.',
+        );
+    }
+    return found;
+}
+
 /** Replaces the current install with the backup & starts it. Only after a person agreed to the plan. */
 export async function restoreBackup(
-    { file, contents, removal, folder }: RestorePlan,
+    plan: RestorePlan,
     { passphrase, interrupt, progress }: RestoreOptions,
 ): Promise<RestoreResult> {
+    const { file, contents, folder } = plan;
     const { volumes, dumps } = contents;
     const { details } = file;
     const sizes = new Map(
@@ -155,6 +185,7 @@ export async function restoreBackup(
                 ),
             async () => {
                 progress.next();
+                const removal = await checkAgain(plan);
                 oldFolder = await swapFolders(folder.moved);
                 changing = true;
                 startedAt = Date.now();
@@ -299,26 +330,24 @@ async function loadDumps(
     }
 }
 
-function requireRemovable({ volumes }: Removal): void {
-    const users = new Set(volumes.flatMap(({ usedBy }) => usedBy));
-    if (users.size) {
-        throw new AbrError(
-            `Containers that aren’t part of Appwrite use its volumes: ${[...users].join(', ')}.`,
-            'Remove them, then try again. Nothing was changed.',
-        );
-    }
-}
-
 /** How much larger a loaded dump can be, for backups that don't say it. */
 const dumpGrowth = 15;
 
-/** Fails if the backup won't fit. Once the current install is gone, there's no way back. */
-function requireSpace(
+/**
+ * Fails if the backup won't fit. Once the current install is gone, there's no way back.
+ *
+ * @returns the bytes of each volume that a restore removes.
+ */
+async function requireSpace(
+    { details }: BackupFile,
     { volumes, dumps }: BackupContents,
-    details: BackupDetails | null,
-    disk: Disk,
-    freed: number,
-): void {
+    removal: Removal,
+): Promise<Map<string, number>> {
+    const { sizes, docker: disk } = await measure(
+        removal.volumes.map(({ name }) => name),
+        backupsDir(),
+    );
+    const freed = sum(sizes.values());
     const archive = sum(volumes.values());
     const loaded = dumps.map(
         ({ volume, loadSpace }) =>
@@ -335,4 +364,5 @@ function requireSpace(
             'Free some space, then try again. Nothing was changed.',
         );
     }
+    return sizes;
 }

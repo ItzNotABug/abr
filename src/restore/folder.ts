@@ -8,6 +8,7 @@ import {
 } from '../appwrite/compose';
 import {
     describeInstall,
+    filesIn,
     insideOf,
     isUnfinished,
     unfinishedMark,
@@ -25,14 +26,13 @@ import type { DatabaseEngine, InstalledDatabase } from '../databases';
 import { hasImage } from '../docker/docker';
 import { AbrError, DockerError } from '../errors';
 
-/** Where a backup's `appwrite` folder waits. Compose names the project by the folder, so it has the same name in here. */
-function stagingDir(): string {
+/** Where a backup's `appwrite` folder waits: next to the current one, so that paths with `../` mean the same. */
+function newDir(): string {
     return path.join(process.cwd(), '.abr-restore');
 }
 
-function newDir(): string {
-    return path.join(stagingDir(), 'appwrite');
-}
+/** Compose names a project by its folder. Here that's the wrong one, unless the backup sets a name itself. */
+const newDirProject = 'abr-restore';
 
 /** A backup's `appwrite` folder, unpacked & checked, but not in use yet. */
 export interface NewFolder {
@@ -44,6 +44,8 @@ export interface NewFolder {
     images: string[];
     /** What services mount & the backup doesn't have. It moves over from the current folder. */
     moved: string[];
+    /** The folder that the Compose files named instead of this one, `null` if they fit. */
+    formerDir: string | null;
 }
 
 /**
@@ -59,9 +61,7 @@ export async function unpackFolder(
     options: ReadOptions,
 ): Promise<NewFolder> {
     await removeNewFolder();
-    fs.mkdirSync(newDir(), { recursive: true });
-    // it has secrets.
-    fs.chmodSync(stagingDir(), 0o700);
+    fs.mkdirSync(newDir());
     await extractFolder(
         file,
         contents,
@@ -74,7 +74,7 @@ export async function unpackFolder(
 
 /** Removes a folder from {@link unpackFolder} that didn't get used. */
 export async function removeNewFolder(): Promise<void> {
-    const dir = stagingDir();
+    const dir = newDir();
     try {
         fs.rmSync(dir, { recursive: true, force: true });
     } catch {
@@ -85,7 +85,7 @@ export async function removeNewFolder(): Promise<void> {
 /** Fails if Appwrite couldn’t start with this folder. */
 export async function checkFolder(
     dir: string,
-    { dumps }: BackupContents,
+    contents: BackupContents,
 ): Promise<NewFolder> {
     const named = composeFiles(dir).map((file) => path.resolve(dir, file));
     const missing = new Set(named.filter((file) => !fs.existsSync(file)));
@@ -114,15 +114,20 @@ export async function checkFolder(
         else if (build?.context?.startsWith('/')) needed.add(build.context);
     }
 
-    const moved: string[] = [];
+    const formerDir = findFormerDir(dir, needed);
+    if (formerDir && renameFormerDir(dir, formerDir)) {
+        return { ...(await checkFolder(dir, contents)), formerDir };
+    }
+
+    const moved = new Set<string>();
     for (const source of needed) {
         // Compose resolved the paths, those with the folder's full name still mean the current one.
         const name = insideOf(dir, source) ?? insideOf(appwriteDir(), source);
-        if (fs.existsSync(name === null ? source : path.join(dir, name))) {
-            continue;
-        }
+        const target = name === null ? source : path.join(dir, name);
+        // of a folder in this one, a backup has at most some files. All of it is only in the current one.
+        if (fs.existsSync(target) && !(name && isFolder(target))) continue;
         if (name && fs.existsSync(path.join(appwriteDir(), name))) {
-            moved.push(name);
+            moved.add(name);
         } else {
             missing.add(source);
         }
@@ -130,11 +135,59 @@ export async function checkFolder(
     if (missing.size || !config) throw incomplete(dir, [...missing]);
 
     return {
-        databases: findDatabases(config, dir, dumps),
+        databases: findDatabases(config, dir, contents.dumps),
         services: services.map(([name]) => name),
         images: [...images],
-        moved,
+        // a folder brings along what's inside of it.
+        moved: [...moved].filter(
+            (name) => ![...moved].some((other) => name.startsWith(`${other}/`)),
+        ),
+        formerDir: null,
     };
+}
+
+/**
+ * The install's folder on the server that the backup is from, if the Compose files still name it. Appwrite's installer
+ * writes the full path of some files.
+ */
+function findFormerDir(dir: string, needed: Set<string>): string | null {
+    for (const source of needed) {
+        const isHere =
+            insideOf(dir, source) !== null ||
+            insideOf(appwriteDir(), source) !== null;
+        const former = path.dirname(source);
+        if (
+            !isHere &&
+            path.basename(former) === path.basename(appwriteDir()) &&
+            fs.existsSync(path.join(dir, path.basename(source)))
+        ) {
+            return former;
+        }
+    }
+    return null;
+}
+
+/** Lets the Compose files name this server's folder. `false` if none of them had the former one in it. */
+function renameFormerDir(dir: string, former: string): boolean {
+    // not as a part of a longer path.
+    const pattern = new RegExp(
+        `(?<![\\w./-])${RegExp.escape(former)}(?=/)`,
+        'g',
+    );
+    let isChanged = false;
+    for (const name of filesIn(dir).filter((file) => /\.ya?ml$/.test(file))) {
+        const file = path.join(dir, name);
+        const text = fs.readFileSync(file, 'utf8');
+        const renamed = text.replace(pattern, () => appwriteDir());
+        if (renamed === text) continue;
+        fs.writeFileSync(file, renamed);
+        isChanged = true;
+    }
+    return isChanged;
+}
+
+function isFolder(target: string): boolean {
+    return fs.statSync(target).isDirectory();
 }
 
 /** Where to load each dump. */
@@ -161,13 +214,16 @@ async function readNewCompose(
     files: string[],
     missing: Set<string>,
 ): Promise<ComposeConfig | null> {
+    const env: Record<string, string> = missing.size
+        ? { COMPOSE_FILE: files.join(':'), COMPOSE_PATH_SEPARATOR: ':' }
+        : {};
     try {
-        return await readCompose(
-            dir,
-            missing.size
-                ? { COMPOSE_FILE: files.join(':'), COMPOSE_PATH_SEPARATOR: ':' }
-                : {},
-        );
+        const config = await readCompose(dir, env);
+        if (config.name !== newDirProject) return config;
+        return await readCompose(dir, {
+            ...env,
+            COMPOSE_PROJECT_NAME: project,
+        });
     } catch (error) {
         if (!(error instanceof DockerError)) throw error;
         if (missing.size) return null;
@@ -206,6 +262,7 @@ export async function swapFolders(moved: string[]): Promise<string | null> {
     const hasOld = fs.existsSync(appwriteDir());
     const undo: [from: string, to: string][] = [];
     const move = async (from: string, to: string) => {
+        fs.mkdirSync(path.dirname(to), { recursive: true });
         await rename(from, to);
         undo.unshift([to, from]);
     };
@@ -214,9 +271,22 @@ export async function swapFolders(moved: string[]): Promise<string | null> {
         if (hasOld) await move(appwriteDir(), oldDir);
         await move(newDir(), appwriteDir());
         for (const name of moved) {
+            const current = path.join(oldDir, name);
             const target = path.join(appwriteDir(), name);
-            fs.mkdirSync(path.dirname(target), { recursive: true });
-            await move(path.join(oldDir, name), target);
+            const added = path.join(asideDir(), 'new', name);
+            const replaced = path.join(asideDir(), 'old', name);
+            // the backup may have some files of a folder. They go into it, & those they replace stay behind.
+            const files = fs.existsSync(target) ? filesBelow(target) : [];
+            if (fs.existsSync(target)) await move(target, added);
+            await move(current, target);
+            for (const file of files) {
+                const place = path.join(target, file);
+                if (fs.existsSync(place)) {
+                    await move(place, path.join(replaced, file));
+                }
+                await move(path.join(added, file), place);
+            }
+            if (fs.existsSync(replaced)) await move(replaced, current);
         }
     } catch (error) {
         for (const [from, to] of undo) await rename(from, to);
@@ -229,8 +299,23 @@ export async function swapFolders(moved: string[]): Promise<string | null> {
     return hasOld ? path.basename(oldDir) : null;
 }
 
+/** Where files wait while a folder is put together, empty afterwards. */
+function asideDir(): string {
+    return path.join(appwriteDir(), '.abr-aside');
+}
+
+function filesBelow(dir: string): string[] {
+    return fs
+        .readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((entry) => !entry.isDirectory())
+        .map((entry) =>
+            path.relative(dir, path.join(entry.parentPath, entry.name)),
+        );
+}
+
 /** Appwrite is complete again. */
 export async function finishFolder(): Promise<void> {
+    fs.rmSync(asideDir(), { recursive: true, force: true });
     fs.rmSync(path.join(appwriteDir(), unfinishedMark), { force: true });
     await removeNewFolder();
 }

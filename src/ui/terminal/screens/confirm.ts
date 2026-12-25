@@ -8,6 +8,7 @@ import {
     keptFacts,
     lostChanges,
     missingFacts,
+    unsure,
     plural,
     tasks,
     volumeLabel,
@@ -315,6 +316,9 @@ function listFacts(plan: RestorePlan, saved: BackupFile | null): Fact[] {
     const { removal, otherServices, folder } = plan;
     return [
         { label: 'Replaces', value: describeTarget(plan) },
+        ...(removal.isUnsure
+            ? [{ label: 'Check', value: unsure, color: 'warn' as const }]
+            : []),
         ...(removal.problem
             ? [
                   {

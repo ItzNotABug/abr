@@ -20,6 +20,8 @@ export interface Current {
     /** What's wrong with it, if anything. */
     problem: string | null;
     containers: string[];
+    /** `true` if there's an Appwrite, but nothing proves that it was started from this folder. */
+    isUnsure: boolean;
 }
 
 /**
@@ -29,7 +31,7 @@ export interface Current {
  * It belongs to this folder if Compose reads its project here, or if one of its containers was started from here.
  */
 export async function readCurrent(): Promise<Current> {
-    const { setup, problem } = await readSetup();
+    const { setup, problem, key } = await readSetup();
     if (setup && setup.project !== project) {
         throw new AbrError(
             `The Appwrite in ${appwriteDir()} is the Compose project ${setup.project}, but ABR only restores the default project, ${project}.`,
@@ -51,18 +53,36 @@ export async function readCurrent(): Promise<Current> {
         );
     }
 
-    if (!setup && !folders.some(isHere)) {
-        await requireNone(containers.length > 0, problem);
+    const isProven = folders.some(isHere);
+    const volumes = isProven ? [] : await listVolumes();
+    if (!setup && !isProven) {
+        requireNone(containers.length > 0, volumes, problem);
     }
-    return { setup, problem, containers: containers.map(({ name }) => name) };
+    if (!isProven) await requireSameKey(containers, key);
+    return {
+        setup,
+        problem,
+        containers: containers.map(({ name }) => name),
+        isUnsure:
+            !isProven &&
+            containers.length + volumes.length > 0 &&
+            // ABR itself replaced this one.
+            !isUnfinished(),
+    };
 }
 
-async function readSetup(): Promise<Pick<Current, 'setup' | 'problem'>> {
+const keyVariable = '_APP_OPENSSL_KEY_V1';
+
+async function readSetup(): Promise<
+    Pick<Current, 'setup' | 'problem'> & { key?: string | null }
+> {
     if (!isInstalled()) return { setup: null, problem: null };
     try {
+        const config = await readCompose();
         return {
-            setup: describeSetup(await readCompose(), appwriteDir()),
+            setup: describeSetup(config, appwriteDir()),
             problem: isUnfinished() ? unfinished : null,
+            key: config.services.appwrite?.environment?.[keyVariable],
         };
     } catch (error) {
         if (!(error instanceof DockerError)) throw error;
@@ -73,20 +93,57 @@ async function readSetup(): Promise<Pick<Current, 'setup' | 'problem'>> {
     }
 }
 
-/** The project's containers, each with the folder it was started from. */
-async function listContainers(): Promise<{ name: string; folder: string }[]> {
+interface Container {
+    name: string;
+    service: string;
+    /** Where it was started from. */
+    folder: string;
+}
+
+/** The project's containers. */
+async function listContainers(): Promise<Container[]> {
     const lines = await dockerList([
         'ps',
         '-a',
         '--filter',
         `label=com.docker.compose.project=${project}`,
         '--format',
-        '{{.Names}}\t{{.Label "com.docker.compose.project.working_dir"}}',
+        '{{.Names}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "com.docker.compose.service"}}',
     ]);
     return lines.map((line) => {
-        const [name = '', folder = ''] = line.split('\t');
-        return { name, folder };
+        const [name = '', folder = '', service = ''] = line.split('\t');
+        return { name, folder, service };
     });
+}
+
+async function listVolumes(): Promise<string[]> {
+    const all = await dockerList(['volume', 'ls', '-q']);
+    return all.filter(isAppwriteVolume);
+}
+
+/** Each install has a key of its own, so another one means another Appwrite. */
+async function requireSameKey(
+    containers: Container[],
+    key: string | null | undefined,
+): Promise<void> {
+    const main = containers.find(({ service }) => service === 'appwrite');
+    if (!main || !key) return;
+    const variables = await dockerList([
+        'inspect',
+        '--format',
+        '{{range .Config.Env}}{{println .}}{{end}}',
+        main.name,
+    ]);
+    const running = variables.find((line) =>
+        line.startsWith(`${keyVariable}=`),
+    );
+    // Compose writes a dollar sign twice.
+    const here = `${keyVariable}=${key.replaceAll('$$', '$')}`;
+    if (!running || running === here) return;
+    throw new AbrError(
+        `The Appwrite on this server isn’t the one in ${appwriteDir()}, it has another ${keyVariable}.`,
+        'Run ABR in the folder it was started from. Nothing was changed.',
+    );
 }
 
 /**
@@ -106,12 +163,11 @@ function mayExist(folder: string): boolean {
 }
 
 /** Fails if there's an Appwrite, of which nothing tells that it's the one of this folder. */
-async function requireNone(
+function requireNone(
     hasContainers: boolean,
+    volumes: string[],
     problem: string | null,
-): Promise<void> {
-    const all = await dockerList(['volume', 'ls', '-q']);
-    const volumes = all.filter(isAppwriteVolume);
+): void {
     if (!hasContainers && !volumes.length) return;
     if (problem) {
         throw new AbrError(

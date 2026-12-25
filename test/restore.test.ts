@@ -6,7 +6,7 @@ import type { ComposeConfig } from '../src/appwrite/compose';
 import { unfinishedMark } from '../src/appwrite/install';
 import type { BackupContents } from '../src/archive/reader';
 import { readCurrent } from '../src/restore/current';
-import { checkFolder, swapFolders } from '../src/restore/folder';
+import { checkFolder, finishFolder, swapFolders } from '../src/restore/folder';
 import { findRemoval } from '../src/restore/removal';
 
 /** Answers like Docker on a server with the containers, volumes & Compose config in the files next to it. */
@@ -18,6 +18,7 @@ case "$*" in
     "ps -a --filter volume=shared"*) printf 'appwrite\\nshop\\n' ;;
     "ps -a --filter volume="*) ;;
     "volume ls -q"*) cat "$here/volumes" ;;
+    "inspect --format"*) cat "$here/variables" ;;
     "image ls -q "*) cat "$here/images" ;;
     *) echo "unexpected: docker $*" >&2; exit 1 ;;
 esac
@@ -75,7 +76,12 @@ function compose(config: Partial<ComposeConfig> = {}): void {
 }
 
 const runsFrom = (dir: string) =>
-    answer({ containers: [`appwrite\t${dir}`, `appwrite-mariadb\t${dir}`] });
+    answer({
+        containers: [
+            `appwrite\t${dir}\tappwrite`,
+            `appwrite-mariadb\t${dir}\tmariadb`,
+        ],
+    });
 
 const contents = (
     volumes: string[],
@@ -94,11 +100,17 @@ describe('which Appwrite a restore replaces', () => {
         const current = await readCurrent();
         expect(current.problem).toBeNull();
         expect(current.containers).toEqual(['appwrite', 'appwrite-mariadb']);
+        expect(current.isUnsure).toBe(false);
     });
 
     test('nothing on an empty server', async () => {
         const current = await readCurrent();
-        expect(current).toEqual({ setup: null, problem: null, containers: [] });
+        expect(current).toEqual({
+            setup: null,
+            problem: null,
+            containers: [],
+            isUnsure: false,
+        });
     });
 
     test('its own, even if Compose can’t read it anymore', async () => {
@@ -108,11 +120,29 @@ describe('which Appwrite a restore replaces', () => {
         expect(containers).toHaveLength(2);
     });
 
-    test('its own, if the installer’s container left a path that isn’t here', async () => {
+    test('one from a path that isn’t here only if a person says so, & never with another key', async () => {
         install('here');
-        compose();
+        const withKey = (_APP_OPENSSL_KEY_V1: string) =>
+            compose({
+                services: {
+                    appwrite: { environment: { _APP_OPENSSL_KEY_V1 } },
+                },
+            });
+        withKey('own$$key');
         runsFrom('/usr/src/code/appwrite');
-        expect((await readCurrent()).containers).toHaveLength(2);
+        answer({ variables: ['A=1', '_APP_OPENSSL_KEY_V1=own$key'] });
+        const { containers, isUnsure } = await readCurrent();
+        expect(containers).toHaveLength(2);
+        expect(isUnsure).toBe(true);
+
+        withKey('another');
+        await expect(readCurrent()).rejects.toThrow('_APP_OPENSSL_KEY_V1');
+
+        // only its volumes are left.
+        answer({ containers: [], volumes: ['appwrite_appwrite-mariadb'] });
+        expect((await readCurrent()).isUnsure).toBe(true);
+        fs.writeFileSync(`appwrite/${unfinishedMark}`, '');
+        expect((await readCurrent()).isUnsure).toBe(false);
     });
 
     test('never another project', async () => {
@@ -192,6 +222,17 @@ test('only Appwrite’s volumes are removed, & builds stay if an old backup has 
 describe('the folder from a backup', () => {
     const mount = (source: string) => ({ type: 'bind', source, target: '/x' });
 
+    /** What's unpacked from a backup, before it's in use. */
+    function stage(files: string[] = []): string {
+        const dir = path.resolve('.abr-restore');
+        for (const file of ['.env', 'docker-compose.yml', ...files]) {
+            const target = path.join(dir, file);
+            fs.mkdirSync(path.dirname(target), { recursive: true });
+            fs.writeFileSync(target, 'new');
+        }
+        return dir;
+    }
+
     test('names all that’s missing, & takes what’s mounted from the current one', async () => {
         const current = install('here', ['data/file', 'certs/file']);
         const dir = install('staged');
@@ -222,7 +263,7 @@ describe('the folder from a backup', () => {
 
     test('takes the current one’s place, with what moves over', async () => {
         install('here', ['data/file']);
-        install('here/.abr-restore', ['new.yml']);
+        stage(['new.yml']);
         const old = await swapFolders(['data']);
         expect(old).toStartWith('appwrite-old-');
         expect(fs.readdirSync('appwrite').toSorted()).toEqual([
@@ -237,13 +278,80 @@ describe('the folder from a backup', () => {
         ]);
     });
 
+    test('puts the backup’s files into a folder that moves over', async () => {
+        const files = ['data/app.conf', 'data/deep/new'];
+        const current = install('here', [
+            'data/app.conf',
+            'data/important.db',
+            'data/deep/old',
+        ]);
+        const dir = stage(files);
+        compose({
+            services: {
+                appwrite: {
+                    volumes: ['data/app.conf', 'data', 'data/deep'].map(
+                        (name) => mount(path.join(dir, name)),
+                    ),
+                },
+            },
+        });
+        const { moved } = await checkFolder(dir, contents([]));
+        expect(moved).toEqual(['data']);
+
+        const old = (await swapFolders(moved)) ?? '';
+        const read = (name: string) => fs.readFileSync(name, 'utf8');
+        expect(read('appwrite/data/important.db')).toBe('here');
+        expect(read('appwrite/data/app.conf')).toBe('new');
+        expect(read('appwrite/data/deep/new')).toBe('new');
+        expect(read(`${old}/data/app.conf`)).toBe('here');
+        await finishFolder();
+        expect(fs.readdirSync(current).toSorted()).toEqual([
+            '.env',
+            'data',
+            'docker-compose.yml',
+        ]);
+
+        // on a new server, a few of its files aren't enough.
+        fs.rmSync('appwrite', { recursive: true });
+        stage(files);
+        await expect(checkFolder(dir, contents([]))).rejects.toThrow(
+            'without data,',
+        );
+    });
+
+    test('fits another folder than the one it’s from', async () => {
+        const dir = stage(['init.sh']);
+        fs.writeFileSync(
+            path.join(dir, 'docker-compose.yml'),
+            '- /root/appwrite/init.sh:/a\n- /mnt/root/appwrite/init.sh:/b\n',
+        );
+        // like Compose, from what the file says.
+        fs.writeFileSync(
+            path.join(server, 'docker'),
+            fakeDocker.replace(
+                'cat "$here/config" 2>/dev/null',
+                'source=$(sed -n "s/^- \\(.*\\):.a$/\\1/p" docker-compose.yml) && sed "s#SOURCE#$source#" "$here/config"',
+            ),
+        );
+        compose({ services: { appwrite: { volumes: [mount('SOURCE')] } } });
+        const { formerDir } = await checkFolder(dir, contents([]));
+        expect(formerDir).toBe('/root/appwrite');
+        expect(
+            fs.readFileSync(path.join(dir, 'docker-compose.yml'), 'utf8'),
+        ).toBe(
+            `- ${path.resolve('appwrite')}/init.sh:/a\n- /mnt/root/appwrite/init.sh:/b\n`,
+        );
+    });
+
     test('leaves everything as it was if a part of it fails', async () => {
         install('here', ['data/file']);
-        install('here/.abr-restore');
+        stage(['data/file', 'data/deep/new']);
         await expect(swapFolders(['data', 'gone'])).rejects.toThrow(
             'can’t be replaced',
         );
         expect(fs.readFileSync('appwrite/data/file', 'utf8')).toBe('here');
+        expect(fs.readFileSync('.abr-restore/data/file', 'utf8')).toBe('new');
+        expect(fs.existsSync('.abr-restore/data/deep/new')).toBe(true);
         expect(fs.readFileSync('appwrite/.env', 'utf8')).toBe('here');
         expect(fs.readdirSync('.').toSorted()).toEqual([
             '.abr-restore',
@@ -253,7 +361,7 @@ describe('the folder from a backup', () => {
 
     test('names what a failed restore left here', async () => {
         install('here', [unfinishedMark]);
-        install('here/.abr-restore');
+        stage();
         expect(await swapFolders([])).toStartWith('appwrite-unfinished-');
     });
 });

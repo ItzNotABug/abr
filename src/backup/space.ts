@@ -19,7 +19,7 @@ export function checkSpace(
                     engine.method !== 'snapshot' &&
                     type.interruption === 'none',
             )
-            .map(({ engine }) => [engine.volume, engine.dumpShare]),
+            .map(({ engine }) => [engine.volume, engine.copyShare]),
     );
     const inDumps = [...sizes].map(
         ([volume, size]) => size * (shares.get(volume) ?? 0),

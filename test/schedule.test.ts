@@ -33,7 +33,6 @@ const details: BackupDetails = {
     volumes: { example: 1 },
     duration: 1,
     downtime: 0,
-    writing: { bytes: 1, duration: 1 },
 };
 
 /** @param text of its details file, `null` for none. */

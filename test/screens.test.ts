@@ -37,7 +37,6 @@ function backupFrom(daysAgo: number): BackupFile {
             volumes: sizes,
             duration: 161_000,
             downtime: 0,
-            writing: { bytes: 9000 * MB, duration: 116_000 },
         },
     };
 }

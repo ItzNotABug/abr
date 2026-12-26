@@ -41,6 +41,8 @@ export interface CopyOptions {
     signal: AbortSignal;
     /** What it's copied or loaded into. */
     volume: string;
+    /** The bytes of the live volume. */
+    size: number;
     /** Gets how much of the database is copied or loaded, from 0 to 1. */
     onProgress: (share: number) => void;
 }
@@ -65,8 +67,8 @@ export abstract class DatabaseEngine {
     readonly dump: string | null = null;
     /** What a hot backup does with it: freeze it in place, copy its files or dump it. How far a dump is can't be told in bytes. */
     abstract readonly method: 'snapshot' | 'copy' | 'dump';
-    /** The most a dump or copy usually takes of its database's size on the disk, to tell whether a backup fits. */
-    readonly dumpShare: number = 0.25;
+    /** How large a copy or dump is at most, as a share of the volume. */
+    readonly copyShare: number = 1;
     /** The file that ABR before 0.2 wrote instead, which still has to load. */
     readonly oldDump: string | null = null;
 
@@ -170,15 +172,17 @@ export abstract class DatabaseEngine {
      */
     protected async copyWithTools(
         live: LiveDatabase,
-        { temporary, signal, volume }: CopyOptions,
-        tools: CheckedCopy & {
+        { temporary, signal, volume, size, onProgress }: CopyOptions,
+        tools: {
+            script: string;
             /** Passed on by name, so that secrets stay out of `ps`. */
             env: Record<string, string>;
-            /** Gets stderr line by line, returns `true` for lines that aren't errors. */
-            onNote?: (line: string) => boolean;
+            /** What the tools print to stderr although nothing failed. */
+            isHarmless?: (line: string) => boolean;
         },
     ): Promise<Snapshot> {
-        const { env } = tools;
+        const { env, script, isHarmless } = tools;
+        const { copyShare } = this;
         const output = await temporary.run(
             {
                 image: live.image,
@@ -194,10 +198,23 @@ export abstract class DatabaseEngine {
                 command: [
                     'bash',
                     '-c',
-                    `set -eo pipefail\n${checkedCopy(tools)}\n[ ! -d /snapshot/${this.dump} ] || : > /snapshot/${this.dump}/${completeMark}\ndu -sb /snapshot`,
+                    `set -eo pipefail
+while sleep 1; do echo "@$(du -sb /snapshot 2>/dev/null | cut -f1)" >&2; done &
+${script}\n[ ! -d /snapshot/${this.dump} ] || : > /snapshot/${this.dump}/${completeMark}\ndu -sb /snapshot`,
                 ],
             },
-            { signal, env, onNote: tools.onNote },
+            {
+                signal,
+                env,
+                onNote(line) {
+                    const copied = /^@(\d+)$/.exec(line)?.[1];
+                    if (!copied) return !!isHarmless?.(line);
+                    onProgress(
+                        Math.min(1, Number(copied) / (size * copyShare)),
+                    );
+                    return true;
+                },
+            },
         );
         return { volume, folder: '', size: Number.parseInt(output, 10) };
     }

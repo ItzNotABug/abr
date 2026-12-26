@@ -1,6 +1,7 @@
 import { volumeName } from '../appwrite/volumes';
 import { AbrError } from '../errors';
 import {
+    checkedCopy,
     DatabaseEngine,
     type LiveDatabase,
     type Snapshot,
@@ -21,8 +22,6 @@ export class MariaDB extends DatabaseEngine {
     readonly volume = volumeName('appwrite-mariadb');
     readonly dataDir = '/var/lib/mysql';
     readonly method = 'copy';
-    // a whole copy, compressed only in the backup.
-    override readonly dumpShare = 1;
 
     protected async take(
         live: LiveDatabase,
@@ -37,13 +36,10 @@ export class MariaDB extends DatabaseEngine {
         // each table's definition & data. Those of a change that's under way don't count.
         const tables =
             "find . \\( -name '*.frm' -o -name '*.ibd' \\) ! -name '#sql*'";
-        let copied = 0;
         return this.copyWithTools(live, options, {
             env: { MYSQL_PWD: password },
-            script: `ulimit -n "$(ulimit -Hn)"
-# tables come & go meanwhile, then du fails, but what it counted is right.
-total=$(du -sb ${this.dataDir} 2>/dev/null | cut -f1 || true)
-while sleep 1; do echo "@$(du -sb /snapshot 2>/dev/null | cut -f1) \${total:-0}" >&2; done &
+            script: checkedCopy({
+                script: `ulimit -n "$(ulimit -Hn)"
 # half of the cores, the others are for Appwrite.
 threads=$((($(nproc) + 1) / 2))
 # checks every page on the way. Reads the server's log often, as the server's last writes wait for that.
@@ -54,7 +50,6 @@ copy() {
 fail() { tail -n 20 /tmp/log >&2; exit 1; }
 # fails if the server writes more in a moment than its log holds, so all of it again.
 copy || copy || copy || fail
-kill $!
 # applies what was written meanwhile. A copy that can't be repaired like this fails now, not in a restore.
 mariadb-backup --prepare --target-dir=/snapshot > /tmp/log 2>&1 || fail
 cd ${this.dataDir}
@@ -62,16 +57,9 @@ for file in ${extraFiles}; do
   [ ! -f "$file" ] || cp -p "$file" /snapshot/
 done
 chown -R mysql:mysql /snapshot`,
-            tables: `cd ${this.dataDir} && ${tables}`,
-            copied: `cd /snapshot && ${tables}`,
-            onNote(line) {
-                const [, bytes, total] = /^@(\d+) (\d+)$/.exec(line) ?? [];
-                // another try starts at 0 again.
-                if (Number(total))
-                    copied = Math.max(copied, Number(bytes) / Number(total));
-                if (total) options.onProgress(Math.min(1, copied));
-                return Boolean(total);
-            },
+                tables: `cd ${this.dataDir} && ${tables}`,
+                copied: `cd /snapshot && ${tables}`,
+            }),
         });
     }
 }

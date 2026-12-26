@@ -1,6 +1,7 @@
 import { volumeName } from '../appwrite/volumes';
 import { AbrError } from '../errors';
 import {
+    checkedCopy,
     DatabaseEngine,
     type InstalledDatabase,
     type LiveDatabase,
@@ -34,7 +35,7 @@ export class MongoDB extends DatabaseEngine {
     readonly method = 'dump';
     override readonly oldDump = 'mongodb.archive.gz';
     // its data files are compressed too.
-    override readonly dumpShare = 0.5;
+    override readonly copyShare = 0.5;
 
     protected take(
         live: LiveDatabase,
@@ -48,18 +49,20 @@ export class MongoDB extends DatabaseEngine {
 
         return this.copyWithTools(live, options, {
             env: { ABR_USER: user, ABR_PASSWORD: password },
-            // asked for on stdin, mongodump has no variable for it.
-            script: `printf '%s\\n' "$ABR_PASSWORD" | mongodump --quiet --host=127.0.0.1 --username="$ABR_USER" --authenticationDatabase=admin --oplog --gzip --out=/snapshot/${this.dump}`,
-            onNote: (line) =>
+            isHarmless: (line) =>
                 line.endsWith('reading password from standard input') ||
                 line.trim() === 'Enter password for mongo user:',
-            tables: `mongosh --quiet --nodb --eval '${listCollections}'`,
-            // the changes during the dump are written last.
-            copied: `[ -f /snapshot/${this.dump}/oplog.bson ] || { echo 'the dump has no end.' >&2; exit 1; }
+            // asked for on stdin, mongodump has no variable for it.
+            script: checkedCopy({
+                script: `printf '%s\\n' "$ABR_PASSWORD" | mongodump --quiet --host=127.0.0.1 --username="$ABR_USER" --authenticationDatabase=admin --oplog --gzip --out=/snapshot/${this.dump}`,
+                tables: `mongosh --quiet --nodb --eval '${listCollections}'`,
+                // the changes during the dump are written last.
+                copied: `[ -f /snapshot/${this.dump}/oplog.bson ] || { echo 'the dump has no end.' >&2; exit 1; }
 cd /snapshot/${this.dump}
 find . -name '*.metadata.json.gz' | while IFS= read -r file; do
   [ ! -f "\${file%.metadata.json.gz}.bson.gz" ] || printf '%s\\0' "$file"
 done | xargs -0r zcat | grep -oE '"uuid":"[0-9a-f]+"' | cut -d'"' -f4`,
+            }),
         });
     }
 

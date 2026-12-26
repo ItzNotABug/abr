@@ -84,7 +84,6 @@ export async function createBackup({
     let interruptedAt = 0;
     let downtime = 0;
     let isUp = true;
-    let writing = { bytes: 0, duration: 0 };
     // whether its last save worked, as far as ABR knows.
     let isRedisFine = true;
     const failed = new AbortController();
@@ -105,6 +104,7 @@ export async function createBackup({
             const snapshot = await engine.snapshot(live, {
                 ...options,
                 volume: engine.volume,
+                size: 0,
                 onProgress() {},
             });
             snapshots.set(engine.volume, snapshot);
@@ -150,8 +150,6 @@ export async function createBackup({
                 sizes.get(volume) ?? 0,
             ]),
         );
-        let position = 0;
-        let rest = { position, since: 0 };
         const copyAll = async () => {
             for (const { engine, live, target } of pending) {
                 const { volume } = engine;
@@ -160,6 +158,7 @@ export async function createBackup({
                 const snapshot = await engine.snapshot(live, {
                     ...options,
                     volume: target,
+                    size,
                     // half of it is the copy, the other half its way into the file.
                     onProgress: (share) =>
                         progress.moved(volume, (share * size) / 2),
@@ -169,7 +168,6 @@ export async function createBackup({
                 progress.moved(volume, size / 2);
             }
             progress.next();
-            rest = { position, since: Date.now() };
         };
         const follow = followVolumes(inFile, (volume, bytes) => {
             if (!copied.has(volume)) return progress.moved(volume, bytes);
@@ -200,20 +198,12 @@ export async function createBackup({
             passphrase,
             temporary,
             options.signal,
-            (bytes) => {
-                position = bytes;
-                follow(bytes);
-            },
+            follow,
         );
         running = [archive, copying, saving];
         await Promise.all(running);
         const changed = await archive;
         for (const [volume, size] of sizes) progress.moved(volume, size);
-        writing = {
-            // since nothing had to wait for a copy anymore.
-            bytes: Math.sumPrecise(inFile.values()) - rest.position,
-            duration: Date.now() - rest.since,
-        };
         requireUnchanged(changed, install.databases, snapshots);
         warnChanged(changed, progress);
     } catch (error) {
@@ -249,7 +239,6 @@ export async function createBackup({
             volumes: Object.fromEntries(sizes),
             duration: Date.now() - startedAt,
             downtime,
-            writing,
             scheduled,
         });
     } catch (error) {

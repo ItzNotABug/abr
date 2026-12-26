@@ -11,8 +11,6 @@ export interface BackupDetails {
     /** How long it took, in milliseconds. */
     duration: number;
     downtime: number;
-    /** How much was read while the file was written & how long that took, to estimate the next one. */
-    writing: { bytes: number; duration: number };
     /** Whether `--keep` made it, & may delete it one day. */
     scheduled?: boolean;
 }
@@ -40,8 +38,6 @@ function isDetails(value: Partial<BackupDetails> | null): boolean {
         typeof value.type === 'string' &&
         typeof value.duration === 'number' &&
         typeof value.downtime === 'number' &&
-        typeof value.writing?.bytes === 'number' &&
-        typeof value.writing.duration === 'number' &&
         typeof value.volumes === 'object' &&
         Object.values(value.volumes ?? {}).every(
             (size) => typeof size === 'number',

@@ -4,7 +4,6 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { SharedFile } from '../src/share/link';
 import {
-    parseRange,
     startServer,
     type Download,
     type ShareServer,
@@ -25,22 +24,6 @@ test.each([
     expect(parseLifetime(text)).toBe(ms);
 });
 
-test.each([
-    [undefined, null],
-    ['bytes=0-', { start: 0, end: 9 }],
-    ['bytes=4-', { start: 4, end: 9 }],
-    ['bytes=2-5', { start: 2, end: 5 }],
-    ['bytes=2-99', { start: 2, end: 9 }],
-    ['bytes=10-', 'unsatisfiable'],
-    ['bytes=5-2', null],
-    ['bytes=0-1,4-5', null],
-    ['bytes=-5', null],
-])('the range %s of ten bytes', (header, range) => {
-    expect(parseRange(header, 10)).toEqual(
-        range as ReturnType<typeof parseRange>,
-    );
-});
-
 describe('the server', () => {
     const content = 'an encrypted backup';
     let folder: string;
@@ -56,17 +39,12 @@ describe('the server', () => {
             path: path.join(folder, name),
             name,
             size: content.length,
-            sha256: 'example',
-            token: 'example-token',
             password: 'example-password',
             url: 'https://example.test',
             deadline: Date.now() + 60_000,
-            expired: false,
         };
-        server = await startServer(
-            file,
-            (download) => downloads.push(download),
-            () => {},
+        server = await startServer(file, (download) =>
+            downloads.push(download),
         );
     });
     afterAll(() => {
@@ -88,11 +66,11 @@ describe('the server', () => {
         });
 
     test('sends the page & the file with the password', async () => {
-        const page = await get('/example-token/');
+        const page = await get('/');
         expect(page.status).toBe(200);
         expect(await page.text()).toContain(file.name);
 
-        const all = await get(`/example-token/${file.name}`);
+        const all = await get(`/${file.name}`);
         expect(all.status).toBe(200);
         expect(await all.text()).toBe(content);
         // the last bytes can arrive before the server knows.
@@ -101,43 +79,28 @@ describe('the server', () => {
     });
 
     test('goes on with a download', async () => {
-        const rest = await get(`/example-token/${file.name}`, {
+        const rest = await get(`/${file.name}`, {
             Range: 'bytes=13-',
         });
         expect(rest.status).toBe(206);
         expect(await rest.text()).toBe('backup');
-        const beyond = await get(`/example-token/${file.name}`, {
+        const beyond = await get(`/${file.name}`, {
             Range: 'bytes=999-',
         });
         expect(beyond.status).toBe(416);
     });
 
-    test('says no without the password, & doesn’t say more about wrong links', async () => {
-        expect((await get('/example-token/', { password: '' })).status).toBe(
-            401,
-        );
-        expect(
-            (await get('/example-token/', { password: 'wrong' })).status,
-        ).toBe(401);
+    test('says no without the password', async () => {
+        for (const password of ['', 'wrong']) {
+            expect((await get('/', { password })).status).toBe(401);
+            expect((await get('/other', { password })).status).toBe(401);
+        }
         for (const target of [
-            '/',
-            '/wrong/',
-            '/example-token/other',
-            '/example-token/../../etc/passwd',
-            `/example-token/${file.name}/x`,
+            '/other',
+            '/../../etc/passwd',
+            `/${file.name}/x`,
         ]) {
             expect((await get(target)).status).toBe(404);
         }
-        const [known, unknown] = await Promise.all([
-            get('/wrong/'),
-            get('/wrong/', { password: '' }),
-        ]);
-        expect(await known.text()).toBe(await unknown.text());
-    });
-
-    test('is over once it expired', async () => {
-        file.expired = true;
-        expect((await get(`/example-token/${file.name}`)).status).toBe(410);
-        file.expired = false;
     });
 });

@@ -2,7 +2,7 @@ import { backupTypes } from '../backup/types';
 import type { Shortage } from '../docker/disk';
 import { describe, UsageError } from '../errors';
 import { formatDuration, formatSize, formatTime } from '../format';
-import { curlCommand, linkTo, shareUser } from '../share/link';
+import { curlCommand, shareUser } from '../share/link';
 import type { Download } from '../share/server';
 import type { Share } from '../share/share';
 import type {
@@ -140,10 +140,9 @@ export class PlainUi implements Ui {
         print(`\nShared until ${formatTime(new Date(file.deadline))}`);
         this.#facts([
             ['File', `${file.name}, ${formatSize(file.size)}`],
-            ['Link', linkTo(file, 'page')],
+            ['Link', file.url],
             ['User', shareUser],
             ['Password', file.password],
-            ['SHA-256', file.sha256],
             ['curl', curlCommand(file)],
         ]);
         print('The link may take a minute to work. Press Ctrl+C to stop.');

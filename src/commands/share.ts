@@ -26,11 +26,12 @@ export async function share(
 
     const backup = await pickBackup(file, 'share', ui);
     ui.begin('share');
+    ui.plan(['Connect to Cloudflare']);
+    ui.next();
     const running = await startShare(
         backup,
         lifetime,
         interrupt.signal,
-        ui,
         (download) => ui.downloadChanged(download),
     );
     ui.showShare(running);

@@ -1,6 +1,6 @@
 import { encode } from 'uqr';
 import { formatClock, formatSize } from '../../../format';
-import { curlCommand, linkTo, shareUser } from '../../../share/link';
+import { curlCommand, shareUser } from '../../../share/link';
 import type { Download } from '../../../share/server';
 import type { Share } from '../../../share/share';
 import { plural, tasks } from '../../text';
@@ -18,7 +18,7 @@ export function shareScreen(
     { file, downloads }: Share,
     copy: (text: string) => void,
 ): Screen {
-    const link = linkTo(file, 'page');
+    const link = file.url;
     // the white border is part of the code, cameras need it.
     const code = encode(link, { ecc: 'L', border: 4 });
     let isCodeOpen = false;
@@ -45,10 +45,6 @@ export function shareScreen(
                 canvas.qrCode(x, Math.max(0, Math.floor(room / 2)), code.data);
                 return;
             }
-            const last = body.y + body.height - 1;
-            canvas.text(body.x, last, 'SHA-256', { color: 'muted' });
-            canvas.text(body.x + 9, last, file.sha256, { color: 'soft' });
-
             const y = drawAccess(canvas, body, file, link);
             const rest = below(body, y);
             // as tall as its content, but it may grow a bit.
@@ -95,7 +91,7 @@ function drawAccess(
     canvas.text(
         x,
         top,
-        file.expired
+        left < 0
             ? 'Expired, running downloads may finish'
             : `Open for ${formatClock(left)}`,
         { bold: true, color: left < soon ? 'warn' : 'text' },

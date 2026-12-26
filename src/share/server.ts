@@ -73,12 +73,14 @@ function answer(
             'This link expired. Ask the sender for a new one.',
         );
     }
-    if (request.url === '/') {
+    // messengers add their own parameters to links.
+    const [target] = (request.url ?? '').split('?');
+    if (target === '/') {
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         response.end(sharePage(file));
         return;
     }
-    if (request.url !== `/${encodeURIComponent(file.name)}`) {
+    if (target !== `/${encodeURIComponent(file.name)}`) {
         return void reply(404, 'Not found. Check that the link is complete.');
     }
 

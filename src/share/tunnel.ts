@@ -119,6 +119,8 @@ async function connectedUrl(
                 resolve(url[0]);
             }
         });
+        // it can't even start, e.g. because it's for another processor.
+        child.once('error', ({ message }) => (log += message));
         ended.then(() => resolve(undefined));
     });
     clearTimeout(timer);

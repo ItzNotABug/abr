@@ -1,20 +1,18 @@
 import { readInstall, type Install } from '../appwrite/install';
 import { deleteOldScheduled, listPartials } from '../archive/backups';
+import type { BackupType } from '../archive/details';
 import { createBackup, type BackupResult } from '../backup/backup';
 import { checkSpace } from '../backup/space';
-import type { BackupType } from '../archive/details';
 import { requireDocker } from '../docker/docker';
 import { acquireLock } from '../docker/lock';
 import { leftoverVolumes } from '../docker/temporary';
-import { describe } from '../errors';
+import { Cancelled, describe } from '../errors';
 import { formatDuration, formatSize } from '../format';
-import { Cancelled } from '../errors';
-import { type Overview } from '../overview';
-import type { BackupChoice, Report, Ui } from '../ui/ui';
+import { readOverview, startMeasuring, type Overview } from '../overview';
 import { passphraseVariable } from '../passphrase';
-import { type Context } from './context';
+import type { BackupChoice, Report, Ui } from '../ui/ui';
+import type { Context } from './context';
 import { copyCommand } from './copy';
-import { readOverview, startMeasuring } from '../overview';
 
 export interface BackupCommand {
     type?: BackupType;

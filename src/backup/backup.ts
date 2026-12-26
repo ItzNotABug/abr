@@ -1,12 +1,13 @@
+import { appwriteDir, compose } from '../appwrite/compose';
 import type { Install } from '../appwrite/install';
 import { answers, pausedServices, Stack } from '../appwrite/stack';
 import { redisVolume } from '../appwrite/volumes';
-import { writeDetails } from '../archive/details';
 import {
     describeBackup,
     newBackupPath,
     type BackupFile,
 } from '../archive/backups';
+import { writeDetails, type BackupType } from '../archive/details';
 import {
     finishArchive,
     removePartial,
@@ -14,13 +15,11 @@ import {
     writeArchive,
     type Source,
 } from '../archive/writer';
-import { appwriteDir, compose } from '../appwrite/compose';
 import type { InstalledDatabase, LiveDatabase } from '../databases';
 import type { Measure } from '../docker/disk';
 import { Temporary } from '../docker/temporary';
 import { AbrError, describe } from '../errors';
 import type { Interrupt } from '../interrupt';
-import type { BackupType } from '../archive/details';
 import type { Progress } from '../progress';
 
 export interface BackupOptions {

@@ -19,9 +19,9 @@ import {
     type BackupContents,
     type ReadOptions,
 } from '../archive/reader';
-import { remove, rename } from '../docker/files';
 import type { InstalledDatabase } from '../databases';
 import { hasImage } from '../docker/docker';
+import { remove, rename } from '../docker/files';
 import { AbrError, DockerError } from '../errors';
 
 /** Where a backup's `appwrite` folder waits: next to the current one, so that paths with `../` mean the same. */

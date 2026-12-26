@@ -1,10 +1,10 @@
+import { backupTypes, type BackupType } from '../../../archive/details';
 import { estimateBackup, type Estimate } from '../../../backup/estimate';
 import { checkSpace } from '../../../backup/space';
-import { backupTypes, type BackupType } from '../../../archive/details';
 import { formatDuration, formatSize } from '../../../format';
+import type { Overview } from '../../../overview';
 import { tasks } from '../../text';
 import type { BackupChoice } from '../../ui';
-import type { Overview } from '../../../overview';
 import { below, columns, type Canvas, type Rect } from '../canvas';
 import { Choice } from '../choice';
 import { drawFacts, drawNote, drawOptions, type Option } from '../panels';

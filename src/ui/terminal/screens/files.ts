@@ -1,7 +1,6 @@
 import type { Setup } from '../../../appwrite/install';
 import type { BackupFile } from '../../../archive/backups';
-import { formatShortTime, formatSize } from '../../../format';
-import { ago, timeSince } from '../../../format';
+import { ago, formatShortTime, formatSize, timeSince } from '../../../format';
 import { tasks, volumeLabel, type Fact } from '../../text';
 import { below, columns, wrap, type Canvas, type Rect } from '../canvas';
 import { Choice } from '../choice';

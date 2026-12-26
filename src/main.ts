@@ -1,17 +1,16 @@
 import { version } from '../package.json';
 import { help, parseCommand, type Command } from './arguments';
 import { backup } from './commands/backup';
+import type { Context } from './commands/context';
 import { restore } from './commands/restore';
 import { schedule } from './commands/schedule';
 import { share } from './commands/share';
 import { start } from './commands/start';
-import type { Context } from './commands/context';
 import { releaseLock } from './docker/lock';
-import { Interrupted } from './errors';
+import { Cancelled, Interrupted } from './errors';
 import { Interrupt } from './interrupt';
 import { PlainUi } from './ui/plain';
-import { Cancelled } from './errors';
-import { type Report, type Ui } from './ui/ui';
+import type { Report, Ui } from './ui/ui';
 
 /** Runs the command line & returns the exit code: 0 only if everything worked. */
 async function main(args: string[]): Promise<number> {

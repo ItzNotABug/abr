@@ -15,9 +15,9 @@ import {
     plural,
     until,
 } from '../../../format';
+import type { Overview } from '../../../overview';
 import { shareable, type Fact } from '../../text';
 import type { CommandName } from '../../ui';
-import type { Overview } from '../../../overview';
 import { columns, length, type Canvas, type Rect } from '../canvas';
 import { Choice } from '../choice';
 import {
@@ -26,8 +26,8 @@ import {
     drawFacts,
     drawHistory,
     drawHistoryAxis,
-    drawSizes,
     drawOptions,
+    drawSizes,
     drawVolumes,
     type Option,
 } from '../panels';

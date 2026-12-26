@@ -1,15 +1,12 @@
-import type { StackState } from './appwrite/stack';
-import type { BackupFile } from './archive/backups';
-import type { Schedule } from './backup/schedule';
 import * as fs from 'node:fs';
 import { isInstalled, readInstall, type Install } from './appwrite/install';
-import { readStack } from './appwrite/stack';
-import { requireHelper } from './docker/helper';
-import { backupsDir, listBackups } from './archive/backups';
-import { readSchedule } from './backup/schedule';
+import { readStack, type StackState } from './appwrite/stack';
+import { backupsDir, listBackups, type BackupFile } from './archive/backups';
+import { readSchedule, type Schedule } from './backup/schedule';
 import type { InstalledDatabase } from './databases';
 import { measure, type Measure } from './docker/disk';
 import { dockerList } from './docker/docker';
+import { requireHelper } from './docker/helper';
 import { describe } from './errors';
 
 /** This server, as screens show it. */

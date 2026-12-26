@@ -2,8 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { ComposeConfig, ComposeService } from '../src/appwrite/compose';
-import { composeFiles } from '../src/appwrite/compose';
+import {
+    composeFiles,
+    type ComposeConfig,
+    type ComposeService,
+} from '../src/appwrite/compose';
 import { describeInstall } from '../src/appwrite/install';
 import { isAppwriteVolume } from '../src/appwrite/volumes';
 

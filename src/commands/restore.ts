@@ -1,13 +1,13 @@
-import { pickBackup } from './pick';
 import { appwriteDir } from '../appwrite/compose';
 import { insideOf } from '../appwrite/install';
-import { requireHelper } from '../docker/helper';
+import type { BackupFile } from '../archive/backups';
 import type { BackupContents } from '../archive/reader';
-import { type BackupFile } from '../archive/backups';
 import { requireDocker } from '../docker/docker';
+import { requireHelper } from '../docker/helper';
 import { acquireLock } from '../docker/lock';
-import { AbrError, UsageError, WrongPassphrase } from '../errors';
+import { AbrError, Cancelled, UsageError, WrongPassphrase } from '../errors';
 import { formatDuration, formatTime } from '../format';
+import { passphraseVariable } from '../passphrase';
 import { readCurrent } from '../restore/current';
 import { removeNewFolder } from '../restore/folder';
 import {
@@ -18,11 +18,10 @@ import {
     type RestoreResult,
 } from '../restore/restore';
 import { missingFacts } from '../ui/text';
-import { Cancelled } from '../errors';
-import { type Report } from '../ui/ui';
+import type { Report } from '../ui/ui';
 import { backup } from './backup';
-import { passphraseVariable } from '../passphrase';
-import { type Context } from './context';
+import type { Context } from './context';
+import { pickBackup } from './pick';
 
 export interface RestoreCommand {
     file?: string;

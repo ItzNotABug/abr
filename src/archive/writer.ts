@@ -2,9 +2,9 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { appwriteDir } from '../appwrite/compose';
 import type { Target } from '../databases';
-import type { Temporary } from '../docker/temporary';
 import { hostOwner, remove, rename } from '../docker/files';
 import { helperImage } from '../docker/helper';
+import type { Temporary } from '../docker/temporary';
 import { partialPath } from './backups';
 import { checkpoint, gpg, record } from './tar';
 

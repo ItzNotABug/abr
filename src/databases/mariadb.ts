@@ -3,8 +3,8 @@ import { AbrError } from '../errors';
 import {
     checkedCopy,
     DatabaseEngine,
-    type LiveDatabase,
     type CopyOptions,
+    type LiveDatabase,
 } from './engine';
 
 /** Files next to the data that its image needs, for its healthcheck & upgrades. */

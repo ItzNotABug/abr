@@ -1,7 +1,6 @@
 import type { BackupFile } from '../../../archive/backups';
-import { formatShortTime, formatSize } from '../../../format';
+import { ago, formatShortTime, formatSize, plural } from '../../../format';
 import type { RestorePlan } from '../../../restore/restore';
-import { ago, plural } from '../../../format';
 import {
     describeTarget,
     keptFacts,

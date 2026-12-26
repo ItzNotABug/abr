@@ -2,23 +2,22 @@ import type { Setup } from '../../appwrite/install';
 import type { BackupFile } from '../../archive/backups';
 import type { DailyBackup } from '../../backup/schedule';
 import type { Shortage } from '../../docker/disk';
-import { Interrupted } from '../../errors';
+import { Cancelled, Interrupted } from '../../errors';
 import { formatDuration } from '../../format';
 import type { Interrupt } from '../../interrupt';
+import type { Overview } from '../../overview';
 import type { AppwriteState } from '../../progress';
 import type { RestorePlan } from '../../restore/restore';
 import type { Download } from '../../share/server';
 import type { Share } from '../../share/share';
 import { PlainUi } from '../plain';
-import { Cancelled } from '../../errors';
-import {
-    type BackupChoice,
-    type CommandName,
-    type PassphrasePurpose,
-    type Report,
-    type Ui,
+import type {
+    BackupChoice,
+    CommandName,
+    PassphrasePurpose,
+    Report,
+    Ui,
 } from '../ui';
-import { type Overview } from '../../overview';
 import { Job } from './job';
 import { confirmScreen } from './screens/confirm';
 import { filesScreen } from './screens/files';

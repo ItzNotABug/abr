@@ -1,9 +1,8 @@
 import { encode } from 'uqr';
-import { formatClock, formatSize } from '../../../format';
+import { formatClock, formatSize, plural } from '../../../format';
 import { curlCommand, shareUser } from '../../../share/link';
 import type { Download } from '../../../share/server';
 import type { Share } from '../../../share/share';
-import { plural } from '../../../format';
 import { tasks } from '../../text';
 import { below, wrap, type Canvas, type Rect } from '../canvas';
 import type { Hint, Screen } from '../window';

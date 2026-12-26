@@ -1,7 +1,7 @@
 import { UsageError } from '../errors';
 import { plural } from '../format';
-import type { Report } from '../ui/ui';
 import { parseLifetime, startShare } from '../share/share';
+import type { Report } from '../ui/ui';
 import type { Context } from './context';
 import { pickBackup } from './pick';
 

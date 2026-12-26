@@ -1,15 +1,14 @@
+import { backupTypes } from '../../../archive/details';
+import { estimateBackup } from '../../../backup/estimate';
 import {
     logFile,
     passphraseFile,
     runTimes,
     type DailyBackup,
 } from '../../../backup/schedule';
-import { estimateBackup } from '../../../backup/estimate';
-import { backupTypes } from '../../../archive/details';
-import { formatDuration, formatSize } from '../../../format';
-import { tasks } from '../../text';
-import { timeZone, until } from '../../../format';
+import { formatDuration, formatSize, timeZone, until } from '../../../format';
 import type { Overview } from '../../../overview';
+import { tasks } from '../../text';
 import { below, clamp, columns, type Canvas, type Rect } from '../canvas';
 import { Choice } from '../choice';
 import { drawDisk, drawFacts, drawOptions, type Option } from '../panels';

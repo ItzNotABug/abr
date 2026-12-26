@@ -1,10 +1,10 @@
 import { requireDocker } from '../docker/docker';
 import { releaseLock } from '../docker/lock';
 import { Cancelled } from '../errors';
-import { type Report } from '../ui/ui';
+import { readOverview, whileMeasuring } from '../overview';
+import type { Report } from '../ui/ui';
 import { backup } from './backup';
 import type { Context } from './context';
-import { readOverview, whileMeasuring } from '../overview';
 import { restore } from './restore';
 import { schedule } from './schedule';
 import { share } from './share';

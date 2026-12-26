@@ -1,3 +1,4 @@
+import * as os from 'node:os';
 import {
     createCliRenderer,
     decodePasteBytes,
@@ -6,7 +7,6 @@ import {
     type KeyEvent,
     type OptimizedBuffer,
 } from '@opentui/core';
-import * as os from 'node:os';
 import { Canvas, columns, length, type Rect } from './canvas';
 import { createTheme, type Color, type Theme } from './theme';
 

@@ -1,6 +1,6 @@
+import type { BackupType } from '../archive/details';
 import type { InstalledDatabase } from '../databases';
 import { findShortage, type Measure, type Shortage } from '../docker/disk';
-import type { BackupType } from '../archive/details';
 
 /**
  * Checks the disks before a backup, `null` if there's room for sure.

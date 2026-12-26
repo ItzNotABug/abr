@@ -50,7 +50,6 @@ export const serverName = os.hostname().split('.')[0] ?? '';
 export class Window {
     #screen: Screen | null = null;
     #isHelpOpen = false;
-    readonly #extras = new Map<string, () => void>();
     #theme: Theme;
     readonly #timer: ReturnType<typeof setInterval>;
 
@@ -84,10 +83,7 @@ export class Window {
         });
         renderer.on('resize', () => this.redraw());
         // for clocks & progress.
-        this.#timer = setInterval(() => {
-            this.#sendExtras();
-            this.redraw();
-        }, 250);
+        this.#timer = setInterval(() => this.redraw(), 250);
     }
 
     static async open(): Promise<Window> {
@@ -124,37 +120,26 @@ export class Window {
 
     /** The name of the terminal's tab, people switch it while they wait. */
     setTitle(title: string): void {
-        this.#extras.set('title', () => this.renderer.setTerminalTitle(title));
+        this.#send(() => this.renderer.setTerminalTitle(title));
     }
 
     /** Tells a person in another window, if the terminal can. */
     notify(message: string): void {
-        this.#extras.set('notification', () =>
-            this.renderer.triggerNotification(message, 'ABR'),
-        );
+        this.#send(() => this.renderer.triggerNotification(message, 'ABR'));
     }
 
     /** Asks the terminal to copy. Many ignore it, & ABR can't tell. */
     copy(text: string): void {
-        this.#extras.set('copy', () =>
-            this.renderer.copyToClipboardOSC52(text),
-        );
-        this.#sendExtras();
+        this.#send(() => this.renderer.copyToClipboardOSC52(text));
     }
 
-    /**
-     * Sends what isn't part of the picture. OpenTUI throws while a slow connection is behind,
-     * which must never reach a backup or restore: it's tried again with the next picture.
-     */
-    #sendExtras(): void {
-        for (const [name, send] of this.#extras) {
-            if (this.isClosed) return;
-            try {
-                send();
-                this.#extras.delete(name);
-            } catch {
-                return;
-            }
+    /** OpenTUI throws while a slow connection is behind, which must never reach a backup or restore. */
+    #send(send: () => void): void {
+        if (this.isClosed) return;
+        try {
+            send();
+        } catch {
+            // the picture says the same.
         }
     }
 
@@ -162,7 +147,6 @@ export class Window {
         clearInterval(this.#timer);
         if (this.isClosed) return;
         this.setTitle('');
-        this.#sendExtras();
         this.renderer.destroy();
     }
 

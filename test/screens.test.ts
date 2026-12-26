@@ -57,7 +57,6 @@ const install: Install = {
             mountPoint: engine.dataDir,
         })),
     volumes: [...volumes.keys()],
-    skipped: [],
     files: [],
     notCovered: [],
 };
@@ -90,16 +89,11 @@ const plan: RestorePlan = {
     current: volumes,
     removal: {
         containers: ['a', 'b'],
-        volumes: [...volumes.keys()].map((name, i) => ({
-            name,
-            inBackup: i > 0,
-            usedBy: [],
-        })),
+        volumes: [...volumes.keys()],
         folder: true,
         filesNotInBackup: ['extra.yml', 'clickhouse-config.xml'],
         keepsBuilds: false,
         problem: null,
-        isUnsure: true,
     },
     folder: {
         databases: [],

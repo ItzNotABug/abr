@@ -17,8 +17,6 @@ export interface Setup {
     version: string;
     /** Volumes to back up. */
     volumes: string[];
-    /** Volumes left out on purpose, see {@link skippedVolumes}. */
-    skipped: string[];
     /** Files to back up, relative to the `appwrite` folder. */
     files: string[];
     /** Volumes, folders & files the install uses that don't go into a backup, with who uses them. */
@@ -92,8 +90,7 @@ export function describeSetup(config: ComposeConfig, dir: string): Setup {
     const volumes = Object.entries(config.volumes ?? {}).map(
         ([key, volume]) => ({ key, name: volume?.name ?? key }),
     );
-    const skipped = volumes.filter(({ key }) => key in skippedVolumes);
-    const others = volumes.filter((volume) => !skipped.includes(volume));
+    const others = volumes.filter(({ key }) => !(key in skippedVolumes));
     const { files, notCovered } = findFiles(config, dir);
 
     return {
@@ -102,7 +99,6 @@ export function describeSetup(config: ComposeConfig, dir: string): Setup {
         volumes: others
             .map(({ name }) => name)
             .filter((name) => isAppwriteVolume(name)),
-        skipped: skipped.map(({ name }) => name),
         files,
         notCovered: [
             ...others

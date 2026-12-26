@@ -8,7 +8,7 @@ import {
     type BackupContents,
 } from '../archive/reader';
 import type { InstalledDatabase } from '../databases';
-import { findShortage, measure } from '../docker/disk';
+import { findShortage, measure, type Disk } from '../docker/disk';
 import { docker, requireImage } from '../docker/docker';
 import { Temporary } from '../docker/temporary';
 import { AbrError, DockerError } from '../errors';
@@ -81,8 +81,12 @@ export async function planRestore(
     contents: BackupContents,
     { passphrase, interrupt }: RestoreOptions,
 ): Promise<RestorePlan> {
-    const removal = await findRemovable(contents);
-    const sizes = await requireSpace(file, contents, removal);
+    const removal = findRemoval(contents, await readCurrent());
+    const { sizes, docker: disk } = await measure(
+        removal.volumes,
+        backupsDir(),
+    );
+    requireSpace(file, contents, disk, sizes);
 
     const temporary = new Temporary();
     interrupt.onForce(() => temporary.removeNow());
@@ -101,19 +105,6 @@ export async function planRestore(
     };
 }
 
-/** What a backup replaces now. Fails if ABR can't remove all of it. */
-async function findRemovable(contents: BackupContents): Promise<Removal> {
-    const removal = await findRemoval(contents, await readCurrent());
-    const users = new Set(removal.volumes.flatMap(({ usedBy }) => usedBy));
-    if (users.size) {
-        throw new AbrError(
-            `Containers that aren’t part of Appwrite use its volumes: ${[...users].join(', ')}.`,
-            'If Appwrite builds a function or site, wait until it’s done. Otherwise remove them, then try again. Nothing was changed.',
-        );
-    }
-    return removal;
-}
-
 /**
  * Looks again right before the deletion. Appwrite ran on while the question was open & images were downloaded, so a
  * build may use a volume by now, or the disk is fuller.
@@ -122,14 +113,18 @@ async function checkAgain({
     file,
     contents,
     removal,
+    current,
 }: RestorePlan): Promise<Removal> {
-    await requireSpace(file, contents, removal);
-    const found = await findRemovable(contents);
-    const known = removal.volumes.map(({ name }) => name);
-    const added = found.volumes.filter(({ name }) => !known.includes(name));
+    // without the volumes: counting them again takes long & changes little.
+    const { docker: disk } = await measure([], backupsDir());
+    requireSpace(file, contents, disk, current);
+    const found = findRemoval(contents, await readCurrent());
+    const added = found.volumes.filter(
+        (name) => !removal.volumes.includes(name),
+    );
     if (added.length) {
         throw new AbrError(
-            `Appwrite has new volumes since ABR asked: ${added.map(({ name }) => name).join(', ')}.`,
+            `Appwrite has new volumes since ABR asked: ${added.join(', ')}.`,
             'Start the restore again to see what it replaces. Nothing was changed.',
         );
     }
@@ -268,12 +263,7 @@ async function removeInstall({ containers, volumes }: Removal): Promise<void> {
         await docker(['rm', '-f', '-v', ...containers], { untimed: true });
     }
     if (volumes.length) {
-        await docker(
-            ['volume', 'rm', '-f', ...volumes.map(({ name }) => name)],
-            {
-                untimed: true,
-            },
-        );
+        await docker(['volume', 'rm', '-f', ...volumes], { untimed: true });
     }
 }
 
@@ -317,18 +307,15 @@ const dumpGrowth = 15;
 /**
  * Fails if the backup won't fit. Once the current install is gone, there's no way back.
  *
- * @returns the bytes of each volume that a restore removes.
+ * @param removed the bytes of each volume that a restore removes.
  */
-async function requireSpace(
+function requireSpace(
     { details }: BackupFile,
     { volumes, dumps }: BackupContents,
-    removal: Removal,
-): Promise<Map<string, number>> {
-    const { sizes, docker: disk } = await measure(
-        removal.volumes.map(({ name }) => name),
-        backupsDir(),
-    );
-    const freed = Math.sumPrecise(sizes.values());
+    disk: Disk,
+    removed: Map<string, number>,
+): void {
+    const freed = Math.sumPrecise(removed.values());
     const archive = Math.sumPrecise(volumes.values());
     const loaded = dumps.map(
         ({ volume, loadSpace }) =>
@@ -348,5 +335,4 @@ async function requireSpace(
             'Free some space, then try again. Nothing was changed.',
         );
     }
-    return sizes;
 }

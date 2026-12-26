@@ -43,13 +43,7 @@ export async function restore(
     await requireDocker();
     await acquireLock();
     // refuses another folder's Appwrite before a long check. The plan looks again.
-    const { setup, isUnsure } = await readCurrent();
-    if (yes && isUnsure) {
-        throw new AbrError(
-            `Nothing tells whether this server’s Appwrite was started from ${appwriteDir()}, so ABR has to ask.`,
-            'Run it in a terminal, without --yes. Nothing was changed.',
-        );
-    }
+    const { setup } = await readCurrent();
 
     const file = await pickBackup(name, 'restore', ui, setup);
     requireOutside(file);

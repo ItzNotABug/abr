@@ -20,15 +20,23 @@ export interface Current {
     /** What's wrong with it, if anything. */
     problem: string | null;
     containers: string[];
-    /** `true` if there's an Appwrite, but nothing proves that it was started from this folder. */
-    isUnsure: boolean;
+    /** Volumes that are named like Appwrite's own. */
+    volumes: Volume[];
+}
+
+export interface Volume {
+    name: string;
+    /** Whether Compose created it for this project. */
+    isOwn: boolean;
+    /** Containers outside of the project that use it. */
+    usedBy: string[];
 }
 
 /**
  * Finds what runs here. Fails if this server has an Appwrite that may belong to another folder, as a restore would
  * delete that one.
  *
- * It belongs to this folder if Compose reads its project here, or if one of its containers was started from here.
+ * It's this folder's if one of its containers was started from here, or if it runs with the same key.
  */
 export async function readCurrent(): Promise<Current> {
     const { setup, problem, key } = await readSetup();
@@ -39,7 +47,9 @@ export async function readCurrent(): Promise<Current> {
         );
     }
 
-    const containers = await listContainers();
+    const all = await listContainers();
+    const containers = all.filter((container) => container.project === project);
+    const volumes = await listVolumes(all);
     const folders = [...new Set(containers.map(({ folder }) => folder))];
     const isHere = (folder: string) =>
         realPath(folder) === realPath(appwriteDir());
@@ -53,19 +63,16 @@ export async function readCurrent(): Promise<Current> {
         );
     }
 
-    const isProven = folders.some(isHere);
-    const volumes = isProven ? [] : await listVolumes();
-    if (!setup && !isProven) {
-        requireNone(containers.length > 0, volumes, problem);
+    if (!folders.some(isHere)) {
+        if (!setup) requireNone(containers, volumes, problem);
+        // a restore that didn't finish brought another key.
+        else if (!isUnfinished()) await requireSameKey(containers, key);
     }
-    // a person agreed to an unfinished restore, & it brought another key.
-    const isAgreed = isProven || isUnfinished();
-    if (!isAgreed) await requireSameKey(containers, key);
     return {
         setup,
         problem,
         containers: containers.map(({ name }) => name),
-        isUnsure: !isAgreed && containers.length + volumes.length > 0,
+        volumes,
     };
 }
 
@@ -93,30 +100,55 @@ async function readSetup(): Promise<
 
 interface Container {
     name: string;
+    project: string;
     service: string;
     /** Where it was started from. */
     folder: string;
+    volumes: string[];
 }
 
-/** The project's containers. */
+/** Every container on this server, also those of other projects. */
 async function listContainers(): Promise<Container[]> {
+    const label = (name: string) => `{{.Label "com.docker.compose.${name}"}}`;
     const lines = await dockerList([
         'ps',
         '-a',
-        '--filter',
-        `label=com.docker.compose.project=${project}`,
+        '--no-trunc',
         '--format',
-        '{{.Names}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "com.docker.compose.service"}}',
+        `{{.Names}}\t${label('project')}\t${label('service')}\t${label('project.working_dir')}\t{{.Mounts}}`,
     ]);
     return lines.map((line) => {
-        const [name = '', folder = '', service = ''] = line.split('\t');
-        return { name, folder, service };
+        const [
+            name = '',
+            project = '',
+            service = '',
+            folder = '',
+            mounts = '',
+        ] = line.split('\t');
+        return { name, project, service, folder, volumes: mounts.split(',') };
     });
 }
 
-async function listVolumes(): Promise<string[]> {
-    const all = await dockerList(['volume', 'ls', '-q']);
-    return all.filter(isAppwriteVolume);
+async function listVolumes(containers: Container[]): Promise<Volume[]> {
+    const lines = await dockerList([
+        'volume',
+        'ls',
+        '--format',
+        '{{.Name}}\t{{.Label "com.docker.compose.project"}}',
+    ]);
+    const others = containers.filter(
+        (container) => container.project !== project,
+    );
+    return lines
+        .map((line) => line.split('\t') as [string, string])
+        .filter(([name]) => isAppwriteVolume(name))
+        .map(([name, creator]) => ({
+            name,
+            isOwn: creator === project,
+            usedBy: others
+                .filter(({ volumes }) => volumes.includes(name))
+                .map((container) => container.name),
+        }));
 }
 
 /** Each install has a key of its own, so another one means another Appwrite. */
@@ -162,25 +194,26 @@ function mayExist(folder: string): boolean {
 
 /** Fails if there's an Appwrite, of which nothing tells that it's the one of this folder. */
 function requireNone(
-    hasContainers: boolean,
-    volumes: string[],
+    containers: Container[],
+    volumes: Volume[],
     problem: string | null,
 ): void {
-    if (!hasContainers && !volumes.length) return;
+    if (!containers.length && !volumes.length) return;
     if (problem) {
         throw new AbrError(
             problem,
             `Fix it until "docker compose config" works in ${appwriteDir()}. Nothing was changed.`,
         );
     }
-    if (hasContainers) {
+    if (containers.length) {
         throw new AbrError(
             'There’s an Appwrite on this server, but not in this folder.',
             'Run ABR in the folder that contains its appwrite folder. Nothing was changed.',
         );
     }
+    const names = volumes.map(({ name }) => name).join(' ');
     throw new AbrError(
         'This server has volumes of an Appwrite, but nothing tells which folder they belong to.',
-        `Run ABR in the folder that contains its appwrite folder. If nobody needs them, remove them: docker volume rm ${volumes.join(' ')}`,
+        `Run ABR in the folder that contains its appwrite folder. If nobody needs them, remove them: docker volume rm ${names}`,
     );
 }

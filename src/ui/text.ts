@@ -86,11 +86,11 @@ export function timeLeft(elapsed: number, share: number): string {
 }
 
 /** What's deleted by a restore & not in the backup, so that nothing can bring it back. */
-function lostForGood({ removal, current }: RestorePlan): string[] {
-    return removal.volumes
-        .filter(({ inBackup }) => !inBackup)
+function lostForGood({ contents, current }: RestorePlan): string[] {
+    return [...current.keys()]
+        .filter((name) => !contents.volumes.has(name))
         .map(
-            ({ name }) =>
+            (name) =>
                 `${volumeLabel(name)}, ${formatSize(current.get(name) ?? 0)}`,
         );
 }
@@ -164,13 +164,6 @@ export function restoreFacts(plan: RestorePlan): Fact[] {
     const facts: Fact[] = [{ label: 'Replaces', value: describeTarget(plan) }];
     const warn = (label: string, value: string) =>
         facts.push({ label, value, color: 'warn' });
-    // see `Current.isUnsure`.
-    if (removal.isUnsure) {
-        warn(
-            'Check',
-            'Nothing tells where this Appwrite was started. Go on only if it’s this folder’s.',
-        );
-    }
     if (removal.problem) warn('Problem', removal.problem);
     for (const missing of missingFacts(plan)) warn('Missing', missing);
     for (const [label, value] of keptFacts(plan)) facts.push({ label, value });

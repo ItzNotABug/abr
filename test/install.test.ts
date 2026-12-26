@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import type { ComposeConfig, ComposeService } from '../src/appwrite/compose';
 import { composeFiles } from '../src/appwrite/compose';
 import { describeInstall } from '../src/appwrite/install';
-import { isAppwriteVolume, knownVolumes } from '../src/appwrite/volumes';
+import { isAppwriteVolume } from '../src/appwrite/volumes';
 
 let dir: string;
 
@@ -142,7 +142,6 @@ describe('what goes into a backup', () => {
             'appwrite_appwrite-mariadb',
             'appwrite_appwrite-uploads',
         ]);
-        expect(install.skipped).toEqual(['appwrite_appwrite-models']);
         expect(install.notCovered).toEqual([
             'the volume appwrite_my-data',
             'the volume shop_database',
@@ -205,7 +204,6 @@ describe('what goes into a backup', () => {
 });
 
 test('only Appwrite’s own volume names pass', () => {
-    expect(knownVolumes.every(isAppwriteVolume)).toBe(true);
     for (const name of [
         'appwrite',
         'appwrite_mariadb',

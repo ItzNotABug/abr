@@ -189,10 +189,7 @@ function listChanges(
     limit: number,
     saved: BackupFile | null,
 ): Change[] {
-    const names = new Set([
-        ...removal.volumes.map(({ name }) => name),
-        ...contents.volumes.keys(),
-    ]);
+    const names = new Set([...removal.volumes, ...contents.volumes.keys()]);
     const volumes = [...names]
         .map((name) => {
             const now = current.get(name);

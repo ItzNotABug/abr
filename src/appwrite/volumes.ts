@@ -43,26 +43,3 @@ export const skippedVolumes: Record<string, string> = {
     'appwrite-videos-tmp': 'scratch space for running video jobs',
     'openruntimes-node-modules-cache': 'a package cache',
 };
-
-/** Every volume Appwrite had since 1.8, to also find the ones a restore has to replace without their Compose labels. */
-export const knownVolumes = [
-    ...[
-        'builds',
-        'cache',
-        'certificates',
-        'clickhouse',
-        'config',
-        'executor',
-        'functions',
-        'imports',
-        'mariadb',
-        'mongodb',
-        'mongodb-keyfile',
-        'postgresql',
-        'redis',
-        'sites',
-        'uploads',
-        'videos',
-    ].map((name) => volumeName(`appwrite-${name}`)),
-    buildsVolume,
-];

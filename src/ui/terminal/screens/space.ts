@@ -4,8 +4,11 @@ import { formatSize } from '../../../format';
 import { tasks } from '../../text';
 import { below } from '../canvas';
 import { Choice } from '../choice';
-import { drawBackups, drawFacts, drawOptions } from '../panels';
-import { drawBeside, type Screen } from '../window';
+import { drawBackups } from '../parts/backups';
+import { drawBeside } from '../parts/beside';
+import { drawFacts } from '../parts/facts';
+import { drawOptions } from '../parts/options';
+import type { Screen } from '../window';
 
 const stop = { label: 'Stop', detail: 'Free some space first.' };
 const goOn = {

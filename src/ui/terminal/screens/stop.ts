@@ -1,8 +1,8 @@
 import { timeLeft } from '../../../format';
+import type { Job } from '../../job';
 import type { Canvas } from '../canvas';
 import { Choice } from '../choice';
-import type { Job } from '../job';
-import { drawOptions, type Option } from '../panels';
+import { drawOptions, type Option } from '../parts/options';
 import type { Screen } from '../window';
 
 /** Asks before Ctrl+C stops a restore halfway. The restore goes on below the question. */

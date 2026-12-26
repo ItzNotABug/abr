@@ -66,6 +66,11 @@ export function describeBackup(file: string): BackupFile {
     };
 }
 
+/** The backups that may leave this server: only encrypted ones. */
+export function shareable(backups: BackupFile[]): BackupFile[] {
+    return backups.filter(({ encrypted }) => encrypted);
+}
+
 /** How ABR names a backup. Renamed ones aren't deleted by a schedule. */
 const ownName = /^backup-[\dT-]+\.tar\.zst(\.gpg)?$/;
 

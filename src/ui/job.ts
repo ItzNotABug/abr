@@ -1,7 +1,7 @@
-import { formatSize } from '../../format';
-import type { AppwriteState, Progress } from '../../progress';
-import { volumeLabel } from '../text';
-import type { CommandName } from '../ui';
+import { formatSize } from '../format';
+import type { AppwriteState, Progress } from '../progress';
+import { volumeLabel } from './text';
+import type { CommandName } from './ui';
 
 export interface Step {
     name: string;

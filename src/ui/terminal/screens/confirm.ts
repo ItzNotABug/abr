@@ -6,15 +6,17 @@ import {
     keptFacts,
     lostChanges,
     missingFacts,
+    serverName,
     tasks,
     volumeLabel,
     type Fact,
 } from '../../text';
 import { below, clamp, textWidth, type Canvas, type Rect } from '../canvas';
 import { Choice } from '../choice';
-import { countRows, drawContents, drawFacts } from '../panels';
+import { countRows, drawFacts } from '../parts/facts';
+import { drawContents } from '../parts/volumes';
 import type { Color } from '../theme';
-import { serverName, type Screen } from '../window';
+import type { Screen } from '../window';
 
 type Answer = 'backup' | 'restore' | 'back';
 

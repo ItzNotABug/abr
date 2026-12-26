@@ -5,12 +5,11 @@ import {
     plural,
     timeLeft,
 } from '../../../format';
+import type { Job, Step } from '../../job';
 import { tasks } from '../../text';
 import { below, textWidth, type Canvas, type Rect } from '../canvas';
-import type { Job, Step } from '../job';
-import { drawLastLog, drawWholeLog } from '../log';
-import { drawMovingMap } from '../map';
-import { drawNote } from '../panels';
+import { drawLastLog, drawWarnings, drawWholeLog } from '../parts/log';
+import { drawMovingMap } from '../parts/map';
 import type { Screen } from '../window';
 
 /** A command at work: how far the whole job is, what's done of each volume and what happened so far. */
@@ -217,19 +216,4 @@ function drawVolumesPanel(canvas: Canvas, rect: Rect, job: Job): void {
             : 'They show up here once ABR knows their sizes.',
         { color: 'muted' },
     );
-}
-
-/** The newest warnings in full, above everything that moves. Returns the row after them. */
-export function drawWarnings(
-    canvas: Canvas,
-    rect: Rect,
-    { log }: Job,
-    most: number,
-): number {
-    const warnings = log.filter(({ isWarning }) => isWarning).slice(-most);
-    const y = warnings.reduce(
-        (row, { text }) => drawNote(canvas, below(rect, row), '!', text),
-        rect.y,
-    );
-    return y > rect.y && canvas.size !== 'small' ? y + 1 : y;
 }

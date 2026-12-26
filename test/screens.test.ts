@@ -9,7 +9,8 @@ import { Interrupt } from '../src/interrupt';
 import type { Overview } from '../src/overview';
 import type { RestorePlan } from '../src/restore/plan';
 import { TerminalUi } from '../src/ui/terminal/terminal';
-import { serverName, Window } from '../src/ui/terminal/window';
+import { Window } from '../src/ui/terminal/window';
+import { serverName } from '../src/ui/text';
 
 const MB = 1024 ** 2;
 const sizes = {

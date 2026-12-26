@@ -1,4 +1,3 @@
-import * as os from 'node:os';
 import {
     createCliRenderer,
     decodePasteBytes,
@@ -7,7 +6,9 @@ import {
     type KeyEvent,
     type OptimizedBuffer,
 } from '@opentui/core';
-import { Canvas, columns, textWidth, type Rect } from './canvas';
+import { serverName } from '../text';
+import { Canvas, textWidth, type Rect } from './canvas';
+import { drawKey } from './parts/key';
 import { createTheme, type Color, type Theme } from './theme';
 
 /** What a key does, e.g. `{ key: 'Enter', action: 'go' }`. */
@@ -42,9 +43,6 @@ export interface Screen {
 }
 
 const smallest = { width: 80, height: 24 };
-
-/** This server's name, up to the first dot. */
-export const serverName = os.hostname().split('.')[0] || 'localhost';
 
 /** The full screen: a strip on top, one {@link Screen} below it and the keys at the bottom. */
 export class Window {
@@ -244,36 +242,6 @@ function drawStrip(canvas: Canvas, title: string, status: Status): void {
         color: isAlert ? 'onWarn' : status.color,
     });
     canvas.text(x + 2, 0, status.text, { on, color, max: end - x - 2 });
-}
-
-/** A key, the same everywhere. Returns the column after it. */
-export function drawKey(
-    canvas: Canvas,
-    x: number,
-    y: number,
-    key: string,
-): number {
-    return canvas.text(x, y, ` ${key} `, { on: 'raised' });
-}
-
-/**
- * Draws the previous question on the left, as it was. Returns the room for the next one, on the right.
- * Without a previous one, that's the middle.
- */
-export function drawBeside(
-    canvas: Canvas,
-    body: Rect,
-    behind: Screen | null,
-): Rect {
-    if (!behind) {
-        const width = Math.min(body.width, 76);
-        const x = body.x + Math.floor((body.width - width) / 2);
-        return { ...body, x, width };
-    }
-    behind.draw(canvas, body);
-    const [, right] = columns(canvas, body);
-    canvas.fill(right, 'base');
-    return { ...right, width: Math.min(right.width, 76) };
 }
 
 function isPrintable(sequence: string): boolean {

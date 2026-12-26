@@ -1,4 +1,4 @@
-import { backupsDir } from '../../../archive/backups';
+import { backupsDir, shareable } from '../../../archive/backups';
 import { estimateBackup, roomForBackups } from '../../../backup/estimate';
 import {
     cronFile,
@@ -16,24 +16,23 @@ import {
     until,
 } from '../../../format';
 import type { Overview } from '../../../overview';
-import { shareable, type Fact } from '../../text';
+import { serverName, type Fact } from '../../text';
 import type { CommandName } from '../../ui';
 import { columns, textWidth, type Canvas, type Rect } from '../canvas';
 import { Choice } from '../choice';
 import {
     drawBackups,
-    drawDisk,
-    drawFacts,
     drawHistory,
     drawHistoryAxis,
-    drawOptions,
     drawSizes,
-    drawVolumes,
-    type Option,
-} from '../panels';
-import { serverName, type Screen } from '../window';
-import { drawFile } from './files';
-import { drawDay, drawKept } from './schedule';
+} from '../parts/backups';
+import { drawDisk } from '../parts/disk';
+import { drawFacts } from '../parts/facts';
+import { drawFile } from '../parts/file';
+import { drawOptions, type Option } from '../parts/options';
+import { drawDay, drawKept } from '../parts/schedule';
+import { drawVolumes } from '../parts/volumes';
+import type { Screen } from '../window';
 
 interface CommandOption extends Option {
     command: CommandName;

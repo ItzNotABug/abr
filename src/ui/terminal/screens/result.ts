@@ -1,15 +1,15 @@
 import type { BackupFile } from '../../../archive/backups';
 import { describe } from '../../../errors';
 import { ago } from '../../../format';
+import type { Job } from '../../job';
 import { tasks } from '../../text';
 import type { Report } from '../../ui';
 import { below, type Canvas, type Rect } from '../canvas';
-import type { Job } from '../job';
-import { drawLastLog } from '../log';
-import { drawMovingMap } from '../map';
-import { drawBackups, drawFacts, drawNote } from '../panels';
+import { drawBackups } from '../parts/backups';
+import { drawFacts, drawNote } from '../parts/facts';
+import { drawLastLog, drawWarnings } from '../parts/log';
+import { drawMovingMap } from '../parts/map';
 import type { Screen } from '../window';
-import { drawWarnings } from './progress';
 
 const failures = {
     backup: 'The backup failed',

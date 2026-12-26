@@ -10,7 +10,9 @@ import type { AppwriteState } from '../../progress';
 import type { RestorePlan } from '../../restore/plan';
 import type { Download } from '../../share/server';
 import type { Share } from '../../share/share';
+import { Job } from '../job';
 import { PlainUi } from '../plain';
+import { serverName } from '../text';
 import type {
     BackupChoice,
     CommandName,
@@ -18,7 +20,6 @@ import type {
     Report,
     Ui,
 } from '../ui';
-import { Job } from './job';
 import { confirmScreen } from './screens/confirm';
 import { filesScreen } from './screens/files';
 import { passphraseScreen } from './screens/passphrase';
@@ -30,7 +31,7 @@ import { spaceScreen } from './screens/space';
 import { startScreen } from './screens/start';
 import { stopScreen } from './screens/stop';
 import { typeScreen } from './screens/type';
-import { serverName, Window, type Screen, type Status } from './window';
+import { Window, type Screen, type Status } from './window';
 
 /** The full screen in a terminal. */
 export class TerminalUi implements Ui {

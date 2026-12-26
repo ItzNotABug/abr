@@ -1,3 +1,4 @@
+import * as os from 'node:os';
 import { appwriteDir } from '../appwrite/compose';
 import {
     buildsVolume,
@@ -5,7 +6,7 @@ import {
     hasBuilds,
     project,
 } from '../appwrite/volumes';
-import { lacksFiles, type BackupFile } from '../archive/backups';
+import { lacksFiles } from '../archive/backups';
 import { engines } from '../databases';
 import { plural, timeSince } from '../format';
 import type { RestorePlan } from '../restore/plan';
@@ -17,6 +18,9 @@ export interface Fact {
     value: string;
     color?: 'text' | 'soft' | 'warn' | 'good';
 }
+
+/** This server's name, up to the first dot. */
+export const serverName = os.hostname().split('.')[0] || 'localhost';
 
 /** What a command does to this server, before the server's name. */
 export const tasks: Record<CommandName, string> = {
@@ -95,9 +99,4 @@ export function describeTarget({ containers }: RestorePlan): string {
         `project ${project}`,
         ...(containers.length ? [plural(containers.length, 'container')] : []),
     ].join(', ');
-}
-
-/** The backups that may leave this server: only encrypted ones. */
-export function shareable(backups: BackupFile[]): BackupFile[] {
-    return backups.filter(({ encrypted }) => encrypted);
 }

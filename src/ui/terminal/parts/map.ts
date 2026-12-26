@@ -1,9 +1,9 @@
-import { buildsVolume, volumeName } from '../../appwrite/volumes';
-import { engines } from '../../databases';
-import { formatSize } from '../../format';
-import { volumeLabel } from '../text';
-import { clamp, textWidth, type Canvas, type Rect } from './canvas';
-import type { Color } from './theme';
+import { buildsVolume, volumeName } from '../../../appwrite/volumes';
+import { engines } from '../../../databases';
+import { formatSize } from '../../../format';
+import { volumeLabel } from '../../text';
+import { clamp, textWidth, type Canvas, type Rect } from '../canvas';
+import type { Color } from '../theme';
 
 /** A block of the map: one volume, or all the small ones together. */
 interface Block extends Rect {

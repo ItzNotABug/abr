@@ -5,10 +5,10 @@ import {
     backupsDir,
     describeBackup,
     listBackups,
+    shareable,
     type BackupFile,
 } from '../archive/backups';
 import { AbrError } from '../errors';
-import { shareable } from '../ui/text';
 import type { Ui } from '../ui/ui';
 
 /**

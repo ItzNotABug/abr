@@ -2,8 +2,9 @@ import { passphraseProblem } from '../../../passphrase';
 import { tasks } from '../../text';
 import type { PassphrasePurpose } from '../../ui';
 import { below } from '../canvas';
-import { drawNote } from '../panels';
-import { drawBeside, type Screen } from '../window';
+import { drawBeside } from '../parts/beside';
+import { drawNote } from '../parts/facts';
+import type { Screen } from '../window';
 
 const texts = {
     encrypt: {

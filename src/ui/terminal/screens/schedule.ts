@@ -1,19 +1,14 @@
 import { backupTypes } from '../../../archive/details';
-import { estimateBackup } from '../../../backup/estimate';
-import {
-    logFile,
-    passphraseFile,
-    runTimes,
-    type DailyBackup,
-} from '../../../backup/schedule';
-import { formatDuration, formatSize, timeZone, until } from '../../../format';
+import type { DailyBackup } from '../../../backup/schedule';
+import { timeZone } from '../../../format';
 import type { Overview } from '../../../overview';
 import { tasks } from '../../text';
-import { below, clamp, columns, type Canvas, type Rect } from '../canvas';
+import { clamp, columns } from '../canvas';
 import { Choice } from '../choice';
-import { drawDisk, drawFacts, drawOptions, type Option } from '../panels';
+import { drawOptions, type Option } from '../parts/options';
+import { drawDay, drawKept } from '../parts/schedule';
+import { drawBenefits, typeTexts } from '../parts/types';
 import type { Screen } from '../window';
-import { drawBenefits, typeTexts } from './type';
 
 /** When, how and how many: everything about the daily backup at once. */
 export function scheduleScreen(
@@ -111,60 +106,4 @@ function shift(daily: string, by: number): string {
     // a day on which the clocks don't change.
     const time = new Date(2000, 0, 1, hours, minutes + by);
     return time.toTimeString().slice(0, 5);
-}
-
-/** The time in large digits, and what follows from the plan. */
-export function drawDay(
-    canvas: Canvas,
-    rect: Rect,
-    plan: DailyBackup,
-    { backups, usage, schedule }: Overview,
-): void {
-    const { daily, encrypt } = plan;
-    const title = schedule ? 'Every day' : 'Not on yet';
-    const inner = canvas.panel(rect, title, { right: timeZone });
-    canvas.large(inner.x, inner.y, daily, 'accent');
-    const bytes = usage && Math.sumPrecise(usage.sizes.values());
-    const estimate = estimateBackup(plan.type, backups, bytes);
-    drawFacts(canvas, below(inner, inner.y + 4), [
-        { label: 'Next', value: until(runTimes(daily).next), color: 'text' },
-        {
-            label: 'Takes',
-            value: estimate
-                ? `about ${formatDuration(estimate.duration)}`
-                : 'known afterwards',
-        },
-        { label: 'Log', value: logFile },
-        ...(encrypt ? [{ label: 'Passphrase', value: passphraseFile }] : []),
-    ]);
-}
-
-/** Which backups stay, and whether the disk has room for them. */
-export function drawKept(
-    canvas: Canvas,
-    rect: Rect,
-    { type, keep }: DailyBackup,
-    { backups, usage }: Overview,
-): void {
-    const inner = canvas.panel(rect, 'What stays');
-    const { x, y, width } = inner;
-    const start = canvas.text(x, y, '· · · ', { color: 'muted' });
-    const shown = Math.min(keep, Math.floor((width - 6) / 2));
-    canvas.text(start, y, '■ '.repeat(shown), { color: 'accent' });
-    const text = `The newest ${keep}, and those you make yourself`;
-    canvas.text(x, y + 1, text, { color: 'soft', max: width });
-    if (!usage) return;
-    const last = backups.find(({ details }) => details?.type === type);
-    const size = (last ?? backups[0])?.size ?? 0;
-    const there = backups.filter(({ details }) => details?.scheduled).length;
-    // the oldest one is only deleted once the new one is complete.
-    const added = Math.max(1, keep + 1 - there) * size;
-    const { free } = usage.folder;
-    drawDisk(canvas, { ...inner, y: y + 3 }, usage.folder, {
-        added,
-        isTight: added > free,
-        text: size
-            ? `${formatSize(free)} free, they need ${formatSize(added)} more`
-            : `${formatSize(free)} free`,
-    });
 }

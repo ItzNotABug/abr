@@ -5,55 +5,17 @@ import { formatDuration, formatSize } from '../../../format';
 import type { Overview } from '../../../overview';
 import { tasks } from '../../text';
 import type { BackupChoice } from '../../ui';
-import { below, columns, type Canvas, type Rect } from '../canvas';
+import { columns, type Canvas, type Rect } from '../canvas';
 import { Choice } from '../choice';
-import { drawFacts, drawNote, drawOptions, type Option } from '../panels';
-import { drawKey, type Screen } from '../window';
+import { drawFacts } from '../parts/facts';
+import { drawKey } from '../parts/key';
+import { drawOptions, type Option } from '../parts/options';
+import { drawBenefits, typeTexts } from '../parts/types';
+import type { Screen } from '../window';
 
 interface TypeOption extends Option {
     type: BackupType;
 }
-
-interface TypeTexts {
-    /** What happens to Appwrite. */
-    name: string;
-    /** What users of the apps notice. */
-    downtime: string;
-    benefits: string[];
-    caution: string;
-    /** When another type is the better one. */
-    advice: string;
-}
-
-export const typeTexts: Record<BackupType, TypeTexts> = {
-    hot: {
-        name: 'Keep it running',
-        downtime: 'No downtime',
-        benefits: ['Each database as of one moment', 'Users notice nothing'],
-        caution: 'Files added or deleted meanwhile may be missing',
-        advice: 'Files and databases must match exactly? Then pause it.',
-    },
-    'semi-hot': {
-        name: 'Pause it',
-        downtime: 'Apps wait until it’s done',
-        benefits: [
-            'Files and databases match exactly',
-            'Works without a login to the databases',
-        ],
-        caution: 'Requests hang or time out meanwhile',
-        advice: 'A short break at night is fine? Then this is the exact copy.',
-    },
-    cold: {
-        name: 'Stop it',
-        downtime: 'Appwrite is off until it’s done',
-        benefits: [
-            'Files and databases match exactly',
-            'Databases are closed cleanly',
-        ],
-        caution: 'The longest downtime, as Appwrite starts again afterwards',
-        advice: 'Best before an upgrade or a move to another server.',
-    },
-};
 
 /** What may happen to Appwrite during the backup, and whether it's encrypted. */
 export function typeScreen(
@@ -250,20 +212,4 @@ function drawThisBackup(
             : 'Anyone with the file can read your data and keys, and it can’t be shared.',
         { color: 'muted' },
     );
-}
-
-export function drawBenefits(
-    canvas: Canvas,
-    rect: Rect,
-    type: BackupType,
-): void {
-    const { benefits, caution, advice } = typeTexts[type];
-    const inner = canvas.panel(rect, 'What you get');
-    const gap = canvas.size === 'small' ? 0 : 1;
-    let y = inner.y;
-    for (const benefit of benefits) {
-        y = drawNote(canvas, below(inner, y), '✓', benefit);
-    }
-    y = drawNote(canvas, below(inner, y + gap), '!', caution);
-    canvas.paragraph(below(inner, y + 1), advice, { color: 'muted' });
 }

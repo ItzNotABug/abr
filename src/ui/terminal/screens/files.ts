@@ -101,7 +101,7 @@ export function drawFile(
         const isSmall = canvas.size === 'small';
         const height = isSmall
             ? 6
-            : Math.min(20, Math.max(6, inner.height - 14));
+            : Math.min(20, Math.max(9, inner.height - 14));
         const top = y + 3;
         drawContents(
             canvas,

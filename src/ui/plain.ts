@@ -45,7 +45,8 @@ export class PlainUi implements Ui {
         }
         return {
             type,
-            encrypt: encrypt ?? Boolean(process.env.ABR_GPG_PASSPHRASE),
+            // set but empty is a mistake, not a wish for an unencrypted backup.
+            encrypt: encrypt ?? process.env.ABR_GPG_PASSPHRASE !== undefined,
         };
     }
 

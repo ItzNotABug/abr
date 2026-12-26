@@ -73,15 +73,15 @@ export async function restore(
 
 function report(
     plan: RestorePlan,
-    { oldFolder, downtime, answers }: RestoreResult,
+    { oldFolder, downtime, isUp }: RestoreResult,
 ): Report {
     const { file, removal, folder } = plan;
     const kept = [...removal.filesNotInBackup, ...folder.moved];
     return {
-        title: answers
+        title: isUp
             ? 'Restore complete, Appwrite is running'
             : 'Everything is restored, but Appwrite doesn’t answer yet',
-        failed: !answers,
+        failed: !isUp,
         facts: [
             ['Backup', describeAge(file)],
             ['Appwrite', `was off for ${formatDuration(downtime)}`],
@@ -90,7 +90,7 @@ function report(
                 : []),
         ],
         notes: [
-            ...(answers
+            ...(isUp
                 ? []
                 : [
                       'Look at "docker compose logs appwrite" in the appwrite folder.',

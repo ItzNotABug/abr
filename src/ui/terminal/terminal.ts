@@ -36,8 +36,8 @@ import { serverName, Window, type Screen, type Status } from './window';
 export class TerminalUi implements Ui {
     readonly canAsk = true;
     /** Prints what stays in the terminal after the full screen is gone. */
-    readonly #afterwards = new PlainUi();
-    #receipts: (() => void)[] = [];
+    readonly #plain = new PlainUi();
+    #printLater: (() => void)[] = [];
     #overview: Overview | null = null;
     /** The last list to choose from. It stays next to what's asked after it. */
     #behind: Screen | null = null;
@@ -59,9 +59,9 @@ export class TerminalUi implements Ui {
 
     close(): void {
         this.window.close();
-        const receipts = this.#receipts;
-        this.#receipts = [];
-        for (const print of receipts) print();
+        const prints = this.#printLater;
+        this.#printLater = [];
+        for (const print of prints) print();
     }
 
     chooseCommand(overview: Overview): Promise<CommandName> {
@@ -144,12 +144,12 @@ export class TerminalUi implements Ui {
     }
 
     begin(command: CommandName, expected?: Map<string, number>): void {
-        const { measure, backups } = this.#overview ?? {};
+        const { usage, backups } = this.#overview ?? {};
         const last = backups?.[0]?.details?.volumes;
         // until the backup measures again, the start screen's sizes or those of the last backup are close.
         const known =
             command === 'backup'
-                ? (measure?.sizes ?? new Map(Object.entries(last ?? {})))
+                ? (usage?.sizes ?? new Map(Object.entries(last ?? {})))
                 : undefined;
         const job = new Job(command, expected ?? known, this.#job);
         this.#job = job;
@@ -166,12 +166,12 @@ export class TerminalUi implements Ui {
 
     next(): void {
         this.#job?.next();
-        this.#showShare();
+        this.#updateTitle();
     }
 
     amount(done: number, total: number): void {
         this.#job?.amount(done, total);
-        this.#showShare();
+        this.#updateTitle();
     }
 
     volumes(sizes: Map<string, number>, estimated: Set<string>): void {
@@ -180,7 +180,7 @@ export class TerminalUi implements Ui {
 
     moved(volume: string, bytes: number): void {
         this.#job?.moved(volume, bytes);
-        this.#showShare();
+        this.#updateTitle();
     }
 
     appwrite(state: AppwriteState): void {
@@ -191,10 +191,10 @@ export class TerminalUi implements Ui {
     warn(message: string): void {
         this.#job?.warn(message);
         this.window.redraw();
-        const print = () => this.#afterwards.warn(message);
+        const print = () => this.#plain.warn(message);
         // the full screen is gone already, as in a forced exit.
         if (this.window.isClosed) print();
-        else this.#receipts.push(print);
+        else this.#printLater.push(print);
     }
 
     showShare(share: Share): void {
@@ -206,7 +206,7 @@ export class TerminalUi implements Ui {
     }
 
     async showReport(report: Report, next = 'quit'): Promise<void> {
-        this.#receipts.push(() => void this.#afterwards.showReport(report));
+        this.#printLater.push(() => void this.#plain.showReport(report));
         const job = this.#job;
         if (!job) return;
         this.window.setTitle(`Done, ${serverName}`);
@@ -217,8 +217,8 @@ export class TerminalUi implements Ui {
     }
 
     async showError(error: unknown, next = 'quit'): Promise<void> {
-        const print = () => void this.#afterwards.showError(error);
-        this.#receipts.push(print);
+        const print = () => void this.#plain.showError(error);
+        this.#printLater.push(print);
         this.window.setTitle(`Failed, ${serverName}`);
         this.window.notify('That didn’t work');
         await this.#acknowledge((onClose) =>
@@ -280,7 +280,7 @@ export class TerminalUi implements Ui {
     }
 
     /** Shows how far the job is in the tab's title. */
-    #showShare(): void {
+    #updateTitle(): void {
         const percent = this.#job?.percent ?? null;
         if (percent === null || percent === this.#shownPercent) return;
         this.#shownPercent = percent;

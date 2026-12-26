@@ -18,7 +18,7 @@ export interface DockerOptions {
     onNote?: (line: string) => boolean;
 }
 
-const patience = 60_000;
+const timeout = 60_000;
 
 /** Enough of stderr to explain a failure, some tools print a line per table. */
 const errorLines = 20;
@@ -65,7 +65,7 @@ export function docker(
             : setTimeout(() => {
                   timedOut = true;
                   child.kill('SIGKILL');
-              }, patience);
+              }, timeout);
 
         let stdout = '';
         const errors: string[] = [];

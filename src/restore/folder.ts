@@ -22,10 +22,10 @@ import {
 import type { InstalledDatabase } from '../databases';
 import { hasImage } from '../docker/docker';
 import { remove, rename } from '../docker/files';
-import { AbrError, DockerError } from '../errors';
+import { AbrError, describe, DockerError } from '../errors';
 
 /** Where a backup's `appwrite` folder waits: next to the current one, so that paths with `../` mean the same. */
-function newDir(): string {
+function stagedDir(): string {
     return path.join(process.cwd(), '.abr-restore');
 }
 
@@ -57,20 +57,20 @@ export async function unpackFolder(
     options: ReadOptions,
 ): Promise<NewFolder> {
     await removeNewFolder();
-    fs.mkdirSync(newDir());
+    fs.mkdirSync(stagedDir());
     await extractFolder(
         file,
         contents,
-        { from: appwriteDir(), to: newDir(), kept },
+        { from: appwriteDir(), to: stagedDir(), kept },
         options,
     );
-    fs.writeFileSync(path.join(newDir(), unfinishedMark), '');
-    return checkFolder(newDir(), contents);
+    fs.writeFileSync(path.join(stagedDir(), unfinishedMark), '');
+    return checkFolder(stagedDir(), contents);
 }
 
 /** Removes a folder from {@link unpackFolder} that didn't get used. */
 export function removeNewFolder(): Promise<void> {
-    return remove(newDir());
+    return remove(stagedDir());
 }
 
 /** Fails if Appwrite couldn’t start with this folder. */
@@ -235,16 +235,16 @@ export async function swapFolders(moved: string[]): Promise<string | null> {
     try {
         if (hasOld) await move(appwriteDir(), oldDir);
         for (const name of moved) {
-            const target = path.join(newDir(), name);
+            const target = path.join(stagedDir(), name);
             // the backup may have some of the folder's files, but not all.
             fs.rmSync(target, { recursive: true, force: true });
             await move(path.join(oldDir, name), target);
         }
-        await move(newDir(), appwriteDir());
+        await move(stagedDir(), appwriteDir());
     } catch (error) {
         for (const [from, to] of undo) await rename(from, to);
         throw new AbrError(
-            `The appwrite folder can’t be replaced: ${error instanceof Error ? error.message : error}`,
+            `The appwrite folder can’t be replaced: ${describe(error).message}`,
             'ABR has to rename it, which fails e.g. if it’s a mount point. Nothing was changed.',
             { cause: error },
         );

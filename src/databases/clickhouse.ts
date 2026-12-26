@@ -27,7 +27,7 @@ export class ClickHouse extends DatabaseEngine {
     override readonly holdsProjects = false;
 
     /** The data of its logs about itself, often a fifth of the volume. Their empty tables stay. */
-    override async disposable({ container }: LiveDatabase): Promise<string[]> {
+    override async leftOut({ container }: LiveDatabase): Promise<string[]> {
         const folders = await dockerList([
             'exec',
             container,
@@ -59,7 +59,7 @@ export class ClickHouse extends DatabaseEngine {
             `set -e\ncd ${this.dataDir}\n${script}`,
         ];
 
-        temporary.undoWith(
+        temporary.atEnd(
             // Ctrl+C ends `docker exec`, but not the script, its client or the table that's being frozen, which would
             // all put files back.
             inContainer(`if [ -f /tmp/${name}.pid ]; then

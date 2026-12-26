@@ -133,13 +133,13 @@ export function typeScreen(
 function drawTimes(
     canvas: Canvas,
     rect: Rect,
-    { backups, measure }: Overview,
+    { backups, usage }: Overview,
     selected: BackupType,
 ): void {
     const inner = canvas.panel(rect, 'Appwrite during the backup', {
         right: canvas.size === 'small' ? undefined : 'estimated',
     });
-    const bytes = measure && Math.sumPrecise(measure.sizes.values());
+    const bytes = usage && Math.sumPrecise(usage.sizes.values());
     const estimates = backupTypes.map((type) => ({
         type,
         estimate: estimateBackup(type, backups, bytes),
@@ -197,15 +197,15 @@ function describeTime(type: BackupType, estimate: Estimate | null): string {
 function drawThisBackup(
     canvas: Canvas,
     rect: Rect,
-    { install, backups, measure }: Overview,
+    { install, backups, usage }: Overview,
     { type, encrypt }: BackupChoice,
 ): void {
     const inner = canvas.panel(rect, 'This backup');
-    const bytes = measure && Math.sumPrecise(measure.sizes.values());
+    const bytes = usage && Math.sumPrecise(usage.sizes.values());
     const estimate = estimateBackup(type, backups, bytes);
     const shortage =
-        install && measure && checkSpace(measure, install.databases, type);
-    const free = measure && formatSize(measure.folder.free);
+        install && usage && checkSpace(usage, install.databases, type);
+    const free = usage && formatSize(usage.folder.free);
     let row = drawFacts(canvas, inner, [
         {
             label: 'Size',

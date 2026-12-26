@@ -8,7 +8,7 @@ import {
     readCompose,
     type ComposeConfig,
 } from './compose';
-import { isAppwriteVolume, skippedVolumes } from './volumes';
+import { isAppwriteVolume, leftOutVolumes } from './volumes';
 
 /** What the `appwrite` folder sets up, and what of it goes into a backup. */
 export interface Setup {
@@ -90,7 +90,7 @@ export function describeSetup(config: ComposeConfig, dir: string): Setup {
     const volumes = Object.entries(config.volumes ?? {}).map(
         ([key, volume]) => ({ key, name: volume?.name ?? key }),
     );
-    const others = volumes.filter(({ key }) => !(key in skippedVolumes));
+    const others = volumes.filter(({ key }) => !(key in leftOutVolumes));
     const { files, notCovered } = findFiles(config, dir);
 
     return {

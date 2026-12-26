@@ -1,6 +1,6 @@
 import { appwriteDir, compose } from '../appwrite/compose';
 import type { Install } from '../appwrite/install';
-import { answers, pausedServices, Stack } from '../appwrite/stack';
+import { pausedServices, Stack, waitUntilUp } from '../appwrite/stack';
 import { redisVolume } from '../appwrite/volumes';
 import {
     describeBackup,
@@ -16,16 +16,16 @@ import {
     type Source,
 } from '../archive/writer';
 import type { InstalledDatabase, LiveDatabase } from '../databases';
-import type { Measure } from '../docker/disk';
+import type { DiskUsage } from '../docker/disk';
 import { Temporary } from '../docker/temporary';
 import { AbrError, describe } from '../errors';
 import type { Interrupt } from '../interrupt';
 import type { Progress } from '../progress';
 
-export interface BackupOptions {
+interface BackupOptions {
     install: Install;
     /** Of the volumes that exist, a subset of the install's. */
-    measure: Measure;
+    usage: DiskUsage;
     type: BackupType;
     /** Encrypts the backup, if any. */
     passphrase: string | null;
@@ -40,13 +40,13 @@ export interface BackupResult {
     /** How long Appwrite was paused or stopped, in milliseconds. */
     downtime: number;
     /** `false` if Appwrite was started again, but didn't answer for a few minutes. */
-    answers: boolean;
+    isUp: boolean;
 }
 
 /** Makes a backup. Appwrite runs again and nothing temporary is left when this returns, throws or is interrupted. */
 export async function createBackup({
     install,
-    measure,
+    usage,
     type,
     passphrase,
     scheduled,
@@ -54,7 +54,7 @@ export async function createBackup({
     progress,
 }: BackupOptions): Promise<BackupResult> {
     const { signal } = interrupt;
-    const { sizes } = measure;
+    const { sizes } = usage;
     await requireNotPaused();
     const databases = await checkDatabases(install, sizes, type, progress);
     // frozen ones first: they're written while the others are copied.
@@ -111,8 +111,11 @@ export async function createBackup({
                         ...target,
                         size,
                         // half of it is the copy, the other half its way into the file.
-                        onProgress: (share) =>
-                            progress.moved(engine.volume, (share * size) / 2),
+                        onProgress: (fraction) =>
+                            progress.moved(
+                                engine.volume,
+                                (fraction * size) / 2,
+                            ),
                     });
                     progress.next();
                 },
@@ -152,7 +155,7 @@ export async function createBackup({
         progress.next();
         const changed = await writeArchive(
             file,
-            { sources, files: install.files, leftOut: measure.leftOut },
+            { sources, files: install.files, leftOut: usage.leftOut },
             passphrase,
             temporary,
             signal,
@@ -164,8 +167,11 @@ export async function createBackup({
                     if (position <= start || (isCopy && !source.size)) return;
                     const size = sizes.get(volume) ?? 0;
                     const inFile = source.size ?? size;
-                    const share = Math.min(1, (position - start) / inFile || 0);
-                    const done = isCopy ? (1 + share) / 2 : share;
+                    const fraction = Math.min(
+                        1,
+                        (position - start) / inFile || 0,
+                    );
+                    const done = isCopy ? (1 + fraction) / 2 : fraction;
                     progress.moved(volume, done * size);
                     start += inFile;
                 }
@@ -193,10 +199,10 @@ export async function createBackup({
 
     // after Appwrite is back, writing the last bytes to the disk can take a while.
     await finishArchive(file);
-    if (stack.rescue) {
+    if (stack.recoveryCommand) {
         throw new AbrError(
             `The backup is complete, but Appwrite is still down: ${file}`,
-            `Run "${stack.rescue}" in ${appwriteDir()}.`,
+            `Run "${stack.recoveryCommand}" in ${appwriteDir()}.`,
         );
     }
 
@@ -214,7 +220,7 @@ export async function createBackup({
             `The backup is fine, only the file with its details could not be saved: ${describe(error).message}`,
         );
     }
-    return { file: describeBackup(file), downtime, answers: isUp };
+    return { file: describeBackup(file), downtime, isUp };
 }
 
 const isFrozen = ({ engine }: InstalledDatabase) =>
@@ -381,7 +387,7 @@ async function bringBack(
         if (type === 'cold') {
             progress.appwrite('starting');
             // Ctrl+C ends the wait early, which is no failure.
-            if (!(await answers(signal)) && !signal.aborted) return false;
+            if (!(await waitUntilUp(signal)) && !signal.aborted) return false;
         }
         progress.appwrite('running');
         return true;
@@ -392,10 +398,10 @@ async function bringBack(
     }
 }
 
-function warnDown({ rescue }: Stack, progress: Progress): void {
-    if (rescue) {
+function warnDown({ recoveryCommand }: Stack, progress: Progress): void {
+    if (recoveryCommand) {
         progress.warn(
-            `Appwrite is still down. Bring it back with "${rescue}" in ${appwriteDir()}.`,
+            `Appwrite is still down. Bring it back with "${recoveryCommand}" in ${appwriteDir()}.`,
         );
     }
 }

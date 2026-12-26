@@ -1,6 +1,6 @@
 import type { BackupType } from '../archive/details';
 import type { InstalledDatabase } from '../databases';
-import { findShortage, type Measure, type Shortage } from '../docker/disk';
+import { findShortage, type DiskUsage, type Shortage } from '../docker/disk';
 
 /**
  * Checks the disks before a backup, `null` if there's room for sure.
@@ -8,7 +8,7 @@ import { findShortage, type Measure, type Shortage } from '../docker/disk';
  * How well data compresses isn't known before, so a shortage only means that it may not fit.
  */
 export function checkSpace(
-    { sizes, docker, folder }: Measure,
+    { sizes, docker, folder }: DiskUsage,
     databases: InstalledDatabase[],
     type: BackupType,
 ): Shortage | null {

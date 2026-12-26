@@ -4,7 +4,7 @@ import { readStack, type StackState } from './appwrite/stack';
 import { backupsDir, listBackups, type BackupFile } from './archive/backups';
 import { readSchedule, type Schedule } from './backup/schedule';
 import type { InstalledDatabase } from './databases';
-import { measure, type Measure } from './docker/disk';
+import { measure, type DiskUsage } from './docker/disk';
 import { dockerList } from './docker/docker';
 import { requireHelper } from './docker/helper';
 import { describe } from './errors';
@@ -17,7 +17,7 @@ export interface Overview {
     problem: string | null;
     stack: StackState | null;
     /** `null` until it's known, which takes a few seconds. */
-    measure: Measure | null;
+    usage: DiskUsage | null;
     /** Newest first. */
     backups: BackupFile[];
     /** `null` if there's no daily backup. */
@@ -35,7 +35,7 @@ export async function readOverview(install?: Install): Promise<Overview> {
         install: null,
         problem: null,
         stack: null,
-        measure: null,
+        usage: null,
         backups,
         schedule: readSchedule(backups),
     };
@@ -58,16 +58,16 @@ export function startMeasuring(
     signal: AbortSignal,
 ) {
     const stopped = new AbortController();
-    const measured = measureInstall(
+    const usage = measureInstall(
         install,
         AbortSignal.any([signal, stopped.signal]),
     );
-    const shown = measured.then(
-        (measure) => void (overview.measure = measure),
+    const shown = usage.then(
+        (result) => void (overview.usage = result),
         () => {},
     );
     return {
-        measured,
+        usage,
         /** Removes the container that measures. It would keep ABR from exiting, and a restore from removing the volumes. */
         stop() {
             stopped.abort();
@@ -82,7 +82,7 @@ export async function whileMeasuring<T>(
     signal: AbortSignal,
     ask: () => Promise<T>,
 ): Promise<T> {
-    if (!overview.install || overview.measure) return ask();
+    if (!overview.install || overview.usage) return ask();
     const measuring = startMeasuring(overview, overview.install, signal);
     try {
         return await ask();
@@ -95,7 +95,7 @@ export async function whileMeasuring<T>(
 async function measureInstall(
     { volumes, databases }: Install,
     signal?: AbortSignal,
-): Promise<Measure> {
+): Promise<DiskUsage> {
     // otherwise Docker creates it for the mount, owned by root.
     fs.mkdirSync(backupsDir(), { recursive: true });
     await requireHelper(signal);
@@ -103,21 +103,19 @@ async function measureInstall(
     return measure(
         volumes.filter((name) => existing.includes(name)),
         backupsDir(),
-        await findDisposable(databases),
+        await findLeftOut(databases),
         signal,
     );
 }
 
 /** What the running databases make again by themselves, so that it needn't be in a backup. */
-async function findDisposable(
-    databases: InstalledDatabase[],
-): Promise<string[]> {
+async function findLeftOut(databases: InstalledDatabase[]): Promise<string[]> {
     const found = await Promise.all(
         databases.map(async (database) => {
             const { engine } = database;
             const live = await engine.inspect(database);
             if (live?.status !== 'running') return [];
-            const patterns = await engine.disposable(live);
+            const patterns = await engine.leftOut(live);
             return patterns.map((pattern) => `${engine.volume}/${pattern}`);
         }),
     );

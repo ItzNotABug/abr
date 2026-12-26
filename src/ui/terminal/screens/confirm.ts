@@ -10,7 +10,7 @@ import {
     volumeLabel,
     type Fact,
 } from '../../text';
-import { below, clamp, length, type Canvas, type Rect } from '../canvas';
+import { below, clamp, textWidth, type Canvas, type Rect } from '../canvas';
 import { Choice } from '../choice';
 import { countRows, drawContents, drawFacts } from '../panels';
 import type { Color } from '../theme';
@@ -281,7 +281,7 @@ function drawTimeLine(
     canvas.textRight(x + width, y, end, { color: 'soft' });
     const text = ` ${lost} of changes are lost `;
     canvas.text(x, y + 1, `●${'━'.repeat(width - 2)}○`, { color: 'warn' });
-    canvas.text(x + Math.floor((width - length(text)) / 2), y + 1, text, {
+    canvas.text(x + Math.floor((width - textWidth(text)) / 2), y + 1, text, {
         color: 'warn',
         bold: true,
     });

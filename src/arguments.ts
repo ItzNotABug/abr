@@ -4,7 +4,7 @@ import type { BackupCommand } from './commands/backup';
 import type { RestoreCommand } from './commands/restore';
 import type { ScheduleCommand } from './commands/schedule';
 import type { ShareCommand } from './commands/share';
-import { UsageError } from './errors';
+import { describe, UsageError } from './errors';
 
 export type Command =
     | { name: 'start' }
@@ -116,10 +116,7 @@ function parse(args: string[]) {
             },
         });
     } catch (error) {
-        throw new UsageError(
-            error instanceof Error ? error.message : String(error),
-            hint,
-        );
+        throw new UsageError(describe(error).message, hint);
     }
 }
 

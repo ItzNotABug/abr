@@ -2,7 +2,7 @@ import * as os from 'node:os';
 
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'] as const;
 
-export type StopSignal = (typeof signals)[number];
+type StopSignal = (typeof signals)[number];
 
 /**
  * Ctrl+C and signals, from the terminal or a screen's own key.

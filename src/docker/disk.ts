@@ -8,7 +8,7 @@ export interface Disk {
     free: number;
 }
 
-export interface Measure {
+export interface DiskUsage {
     /** The bytes in each volume. */
     sizes: Map<string, number>;
     /** Patterns of what wasn't counted, as `<volume>/<path>`. */
@@ -23,15 +23,15 @@ export interface Measure {
  * Measures volumes and the free space next to them.
  *
  * @param volumes existing ones, `docker run` would create the others.
- * @param folder a folder on the server, measured as {@link Measure.folder}.
- * @param leftOut see {@link Measure.leftOut}.
+ * @param folder a folder on the server, measured as {@link DiskUsage.folder}.
+ * @param leftOut see {@link DiskUsage.leftOut}.
  */
 export async function measure(
     volumes: string[],
     folder: string,
     leftOut: string[] = [],
     signal?: AbortSignal,
-): Promise<Measure> {
+): Promise<DiskUsage> {
     const output = await new Temporary().run(
         {
             image: helperImage,

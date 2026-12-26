@@ -6,7 +6,7 @@ import {
     timeLeft,
 } from '../../../format';
 import { tasks } from '../../text';
-import { below, length, type Canvas, type Rect } from '../canvas';
+import { below, textWidth, type Canvas, type Rect } from '../canvas';
 import type { Job, Step } from '../job';
 import { drawLastLog, drawWholeLog } from '../log';
 import { drawMovingMap } from '../map';
@@ -55,13 +55,13 @@ export function progressScreen(job: Job): Screen {
 }
 
 /** How long it still takes, or what it waits for. */
-function headline({ command, share, elapsed, state }: Job): string {
+function headline({ command, fraction, elapsed, state }: Job): string {
     if (state === 'starting') {
         return `${command === 'restore' ? 'Data is back' : 'The file is saved'}. Waiting until Appwrite answers`;
     }
-    if (share === null) return 'This takes a few seconds';
-    if (share >= 1) return 'Almost done';
-    return timeLeft(elapsed, share) || 'Getting going';
+    if (fraction === null) return 'This takes a few seconds';
+    if (fraction >= 1) return 'Almost done';
+    return timeLeft(elapsed, fraction) || 'Getting going';
 }
 
 function amountText({ amounts }: Job): string {
@@ -126,8 +126,8 @@ function drawNumberLine(canvas: Canvas, rect: Rect, job: Job): number {
             ? `${formatSize(speed)}/s`
             : formatDuration(Date.now() - job.startedAt);
     const amount = amountText(job);
-    const room = x + rect.width - next - 3 - length(right) - 2;
-    if (amount && length(amount) <= room) {
+    const room = x + rect.width - next - 3 - textWidth(right) - 2;
+    if (amount && textWidth(amount) <= room) {
         canvas.text(next + 3, y, amount, { color: 'soft' });
     }
     // while Appwrite starts, the main number is a time already.
@@ -171,7 +171,7 @@ function drawSteps(canvas: Canvas, { x, y, width }: Rect, steps: Step[]): void {
         [...doneShort, ...now, ...laterShort],
     ];
     const lengthOf = (labels: Label[]) =>
-        labels.reduce((all, { text }) => all + length(text) + 5, -3);
+        labels.reduce((all, { text }) => all + textWidth(text) + 5, -3);
     const fitting =
         variants.find((labels) => lengthOf(labels) <= width) ??
         variants.at(-1) ??

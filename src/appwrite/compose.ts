@@ -20,7 +20,7 @@ export interface ComposeService {
     volumes?: ComposeMount[];
 }
 
-export interface ComposeMount {
+interface ComposeMount {
     type: string;
     source?: string;
     target: string;

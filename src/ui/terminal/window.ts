@@ -7,7 +7,7 @@ import {
     type KeyEvent,
     type OptimizedBuffer,
 } from '@opentui/core';
-import { Canvas, columns, length, type Rect } from './canvas';
+import { Canvas, columns, textWidth, type Rect } from './canvas';
 import { createTheme, type Color, type Theme } from './theme';
 
 /** What a key does, e.g. `{ key: 'Enter', action: 'go' }`. */
@@ -231,7 +231,7 @@ function drawStrip(canvas: Canvas, title: string, status: Status): void {
     const end = canvas.width - 1;
     const name = canvas.text(6, 0, title, { on, color }) + 1;
     // the status matters more than the end of a long name.
-    const room = end - name - length(status.text) - 5;
+    const room = end - name - textWidth(status.text) - 5;
     const x =
         canvas.text(name, 0, serverName, {
             on,

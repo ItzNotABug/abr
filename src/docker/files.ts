@@ -50,7 +50,7 @@ export async function remove(target: string): Promise<void> {
 }
 
 /** Runs a command as root in a folder, for files that containers created as root. */
-export async function asRoot(
+async function asRoot(
     folder: string,
     command: [string, ...string[]],
 ): Promise<void> {

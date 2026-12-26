@@ -67,12 +67,12 @@ export class Canvas {
             this.theme[on],
             bold ? TextAttributes.BOLD : TextAttributes.NONE,
         );
-        return x + length(fitting);
+        return x + textWidth(fitting);
     }
 
     /** Text that ends before column `x`. */
     textRight(x: number, y: number, text: string, style?: TextStyle): void {
-        this.text(x - length(text), y, text, style);
+        this.text(x - textWidth(text), y, text, style);
     }
 
     /** Text in as many rows as it needs, or as there are. Returns the row after it. */
@@ -149,7 +149,7 @@ export class Canvas {
             });
         }
         // the title matters more if there's no room for both.
-        if (right && length(title) + length(right) + 8 <= width) {
+        if (right && textWidth(title) + textWidth(right) + 8 <= width) {
             this.textRight(x + width - 2, y, ` ${right} `, { color: 'muted' });
         }
         // small windows have no row to spare.
@@ -163,7 +163,7 @@ export class Canvas {
     }
 
     /** A length without a track, for comparing sizes. At least a sliver, so that nothing looks empty. */
-    length(x: number, y: number, width: number, share: number, color: Color) {
+    sizeBar(x: number, y: number, width: number, share: number, color: Color) {
         this.text(x, y, eighths(Math.max(1 / 8 / width, share), width), {
             color,
         });
@@ -209,7 +209,7 @@ export class Canvas {
             const rows = largeLetters[letter];
             if (!rows) continue;
             rows.forEach((row, i) => this.text(column, y + i, row, { color }));
-            column += length(rows[0]) + 1;
+            column += textWidth(rows[0]) + 1;
         }
         return column - 1;
     }
@@ -263,7 +263,7 @@ export function clamp(value: number, lowest: number, highest: number): number {
 }
 
 /** The columns a text takes. */
-export function length(text: string): number {
+export function textWidth(text: string): number {
     return Bun.stringWidth(text);
 }
 

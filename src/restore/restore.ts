@@ -1,5 +1,5 @@
 import { appwriteDir } from '../appwrite/compose';
-import { answers, start } from '../appwrite/stack';
+import { startAppwrite, waitUntilUp } from '../appwrite/stack';
 import { composeKey, project } from '../appwrite/volumes';
 import { backupsDir, type BackupFile } from '../archive/backups';
 import {
@@ -11,7 +11,7 @@ import type { InstalledDatabase } from '../databases';
 import { findShortage, measure, type Disk } from '../docker/disk';
 import { docker, requireImage } from '../docker/docker';
 import { Temporary } from '../docker/temporary';
-import { AbrError, DockerError } from '../errors';
+import { AbrError, describe, DockerError } from '../errors';
 import { formatSize } from '../format';
 import type { Interrupt } from '../interrupt';
 import { followVolumes, type Progress } from '../progress';
@@ -35,7 +35,7 @@ export interface RestorePlan {
     folder: NewFolder;
 }
 
-export interface RestoreOptions {
+interface RestoreOptions {
     /** `null` if the backup isn't encrypted. */
     passphrase: string | null;
     interrupt: Interrupt;
@@ -48,7 +48,7 @@ export interface RestoreResult {
     /** How long Appwrite was off, in milliseconds. */
     downtime: number;
     /** `false` if Appwrite was started, but didn't answer for a few minutes. */
-    answers: boolean;
+    isUp: boolean;
 }
 
 /** Reads the whole backup, so that a damaged one is found before anything changes. */
@@ -212,17 +212,17 @@ export async function restoreBackup(
     progress.next();
     progress.appwrite('starting');
     try {
-        await start();
+        await startAppwrite();
     } catch (error) {
         throw new AbrError(
-            `All data is restored, but Appwrite didn’t start: ${error instanceof Error ? error.message : error}`,
+            `All data is restored, but Appwrite didn’t start: ${describe(error).message}`,
             `Once that’s fixed, run "docker compose up -d" in ${appwriteDir()}.`,
             { cause: error },
         );
     }
-    const isUp = await answers(interrupt.signal);
+    const isUp = await waitUntilUp(interrupt.signal);
     if (isUp) progress.appwrite('running');
-    return { oldFolder, downtime: Date.now() - startedAt, answers: isUp };
+    return { oldFolder, downtime: Date.now() - startedAt, isUp };
 }
 
 async function downloadImages(
@@ -286,7 +286,8 @@ async function loadDumps(
             volume: engine.volume,
             folder: '',
             size,
-            onProgress: (share) => progress.moved(engine.volume, share * size),
+            onProgress: (fraction) =>
+                progress.moved(engine.volume, fraction * size),
         });
         progress.moved(engine.volume, size);
     }

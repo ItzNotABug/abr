@@ -37,7 +37,7 @@ export const cacheVolume = volumeName('appwrite-cache');
 export const redisVolume = volumeName('appwrite-redis');
 
 /** Compose keys of volumes that aren't backed up, with what's in them. */
-export const skippedVolumes: Record<string, string> = {
+export const leftOutVolumes: Record<string, string> = {
     'appwrite-cache': 'previews of files, made again when needed',
     'appwrite-models': 'AI models, downloaded again when needed',
     'appwrite-videos-tmp': 'scratch space for running video jobs',

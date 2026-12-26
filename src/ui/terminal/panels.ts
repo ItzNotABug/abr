@@ -149,8 +149,8 @@ export function drawBackups(
             });
         }
         if (!encrypted) {
-            const x = createdAt && isWide ? start + 14 : end - 8 - 11;
-            canvas.text(x, row, 'unencrypted', { on, color: 'warn' });
+            const column = createdAt && isWide ? start + 14 : end - 8 - 11;
+            canvas.text(column, row, 'unencrypted', { on, color: 'warn' });
         }
         canvas.textRight(end, row, formatSize(size), style);
     });
@@ -248,7 +248,7 @@ export function drawVolumes(
     const draw = (row: number, label: string, bytes: number, color: Color) => {
         canvas.text(x, row, label, { max: 13 });
         if (!sizes) return;
-        canvas.length(x + 14, row, barWidth, bytes / largest, color);
+        canvas.sizeBar(x + 14, row, barWidth, bytes / largest, color);
         const end = x + width;
         canvas.textRight(end - growthWidth - 5, row, formatSize(bytes));
         canvas.textRight(end - growthWidth, row, percentOf(bytes, total), {

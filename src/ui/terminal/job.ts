@@ -55,10 +55,12 @@ export class Job implements Progress {
         this.offSince = before.offSince;
     }
 
-    /** The {@link share} as shown. It stops at 99%, as only the result says that all is done. */
+    /** The {@link fraction} as shown. It stops at 99%, as only the result says that all is done. */
     get percent(): number | null {
-        const { share } = this;
-        return share === null ? null : Math.min(99, Math.floor(share * 100));
+        const { fraction } = this;
+        return fraction === null
+            ? null
+            : Math.min(99, Math.floor(fraction * 100));
     }
 
     get current(): Step | undefined {
@@ -68,7 +70,7 @@ export class Job implements Progress {
     }
 
     /** How much of the whole job is done, `null` while nothing tells. */
-    get share(): number | null {
+    get fraction(): number | null {
         const { done, total } = this.#add([...this.sizes.keys()]);
         return total ? Math.min(1, done / total) : null;
     }
@@ -140,10 +142,10 @@ export class Job implements Progress {
         this.done.set(volume, bytes);
         if (!wasDone && bytes >= size) {
             const verb = this.command === 'restore' ? 'Restored' : 'Saved';
-            const bytes = this.estimated.has(volume)
+            const amount = this.estimated.has(volume)
                 ? ''
                 : `, ${formatSize(size)}`;
-            this.#write(`${verb} ${volumeLabel(volume)}${bytes}`);
+            this.#write(`${verb} ${volumeLabel(volume)}${amount}`);
         }
     }
 

@@ -64,7 +64,7 @@ const overview: Overview = {
     install,
     problem: null,
     stack: { running: ['appwrite'], notRunning: ['worker'], uptime: '2 days' },
-    measure: { sizes: volumes, leftOut: [], docker: disk, folder: disk },
+    usage: { sizes: volumes, leftOut: [], docker: disk, folder: disk },
     backups,
     schedule: {
         daily: '03:00',
@@ -157,7 +157,7 @@ const scenes: Record<string, (session: Session) => void> = {
                 ...overview,
                 install: null,
                 stack: null,
-                measure: null,
+                usage: null,
                 backups: [],
             }),
         ),
@@ -171,7 +171,7 @@ const scenes: Record<string, (session: Session) => void> = {
         ask(
             ui.chooseSchedule(suggested, {
                 ...overview,
-                measure: null,
+                usage: null,
                 backups: [],
                 schedule: null,
             }),

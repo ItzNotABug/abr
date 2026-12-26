@@ -118,13 +118,13 @@ export function drawDay(
     canvas: Canvas,
     rect: Rect,
     plan: DailyBackup,
-    { backups, measure, schedule }: Overview,
+    { backups, usage, schedule }: Overview,
 ): void {
     const { daily, encrypt } = plan;
     const title = schedule ? 'Every day' : 'Not on yet';
     const inner = canvas.panel(rect, title, { right: timeZone });
     canvas.large(inner.x, inner.y, daily, 'accent');
-    const bytes = measure && Math.sumPrecise(measure.sizes.values());
+    const bytes = usage && Math.sumPrecise(usage.sizes.values());
     const estimate = estimateBackup(plan.type, backups, bytes);
     drawFacts(canvas, below(inner, inner.y + 4), [
         { label: 'Next', value: until(runTimes(daily).next), color: 'text' },
@@ -144,7 +144,7 @@ export function drawKept(
     canvas: Canvas,
     rect: Rect,
     { type, keep }: DailyBackup,
-    { backups, measure }: Overview,
+    { backups, usage }: Overview,
 ): void {
     const inner = canvas.panel(rect, 'What stays');
     const { x, y, width } = inner;
@@ -153,14 +153,14 @@ export function drawKept(
     canvas.text(start, y, '■ '.repeat(shown), { color: 'accent' });
     const text = `The newest ${keep}, and those you make yourself`;
     canvas.text(x, y + 1, text, { color: 'soft', max: width });
-    if (!measure) return;
+    if (!usage) return;
     const last = backups.find(({ details }) => details?.type === type);
     const size = (last ?? backups[0])?.size ?? 0;
     const there = backups.filter(({ details }) => details?.scheduled).length;
     // the oldest one is only deleted once the new one is complete.
     const added = Math.max(1, keep + 1 - there) * size;
-    const { free } = measure.folder;
-    drawDisk(canvas, { ...inner, y: y + 3 }, measure.folder, {
+    const { free } = usage.folder;
+    drawDisk(canvas, { ...inner, y: y + 3 }, usage.folder, {
         added,
         isTight: added > free,
         text: size

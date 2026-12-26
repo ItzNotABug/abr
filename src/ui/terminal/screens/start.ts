@@ -18,7 +18,7 @@ import {
 import type { Overview } from '../../../overview';
 import { shareable, type Fact } from '../../text';
 import type { CommandName } from '../../ui';
-import { columns, length, type Canvas, type Rect } from '../canvas';
+import { columns, textWidth, type Canvas, type Rect } from '../canvas';
 import { Choice } from '../choice';
 import {
     drawBackups,
@@ -162,7 +162,13 @@ function describeSchedule({ state, daily, folder }: Schedule): string {
 }
 
 /** How safe the data is: the last and the next backup, or what's wrong with them. */
-function safety({ install, problem, backups, measure, schedule }: Overview): {
+function backupState({
+    install,
+    problem,
+    backups,
+    usage,
+    schedule,
+}: Overview): {
     text: string;
     isFine: boolean;
 } {
@@ -182,7 +188,7 @@ function safety({ install, problem, backups, measure, schedule }: Overview): {
         };
     }
     if (!last) return { text: '! No backup yet', isFine: false };
-    if (measure && checkSpace(measure, install.databases, 'hot')) {
+    if (usage && checkSpace(usage, install.databases, 'hot')) {
         return {
             text: '! The disk may have no room for the next backup',
             isFine: false,
@@ -233,9 +239,9 @@ function describeStack({ install, stack, problem }: Overview): {
     };
 }
 
-function describeRoom({ measure, backups }: Overview): string {
-    if (!measure) return '';
-    const { free } = measure.folder;
+function describeRoom({ usage, backups }: Overview): string {
+    if (!usage) return '';
+    const { free } = usage.folder;
     const last = backups[0];
     const more = last ? roomForBackups(free, last.size) : 0;
     return `${formatSize(free)} free${more ? `, room for about ${more} more backups` : ''}`;
@@ -245,15 +251,18 @@ function drawHeader(canvas: Canvas, overview: Overview): void {
     canvas.large(1, 1, 'ABR', 'accent');
     const x = 19;
     const end = canvas.width - 1;
-    const { text, isFine } = safety(overview);
+    const { text, isFine } = backupState(overview);
     // terminal tabs are easy to mix up, so the server and the folder stand out too.
     const folder = process.cwd();
-    const isLong = length(folder) > 40;
-    const place = Math.max(length(serverName), isLong ? 0 : length(folder));
+    const isLong = textWidth(folder) > 40;
+    const place = Math.max(
+        textWidth(serverName),
+        isLong ? 0 : textWidth(folder),
+    );
     canvas.text(x, 1, text, {
         bold: true,
         color: isFine ? 'text' : 'warn',
-        max: end - x - length(serverName) - 2,
+        max: end - x - textWidth(serverName) - 2,
     });
     canvas.textRight(end, 1, serverName, { bold: true });
     if (!isLong) canvas.textRight(end, 2, folder, { color: 'soft' });
@@ -285,13 +294,13 @@ function drawShortHeader(canvas: Canvas, overview: Overview): void {
           })
         : x;
     canvas.text(start, 0, text, { on, max: end - start });
-    const state = safety(overview);
+    const state = backupState(overview);
     // a problem needs the whole row.
     const room = state.isFine ? describeRoom(overview) : '';
     canvas.text(1, 2, state.text, {
         bold: true,
         color: state.isFine ? 'text' : 'warn',
-        max: end - 1 - length(room) - 2,
+        max: end - 1 - textWidth(room) - 2,
     });
     canvas.textRight(end, 2, room, { color: 'muted' });
 }
@@ -305,7 +314,7 @@ function drawBackupsPanel(
     const inner = canvas.panel(rect, 'Backups', {
         // a long folder is left out, but not the number.
         right:
-            length(inWords) + 16 <= rect.width
+            textWidth(inWords) + 16 <= rect.width
                 ? inWords
                 : String(backups.length),
     });
@@ -340,11 +349,11 @@ type Preview = (
 
 /** What each command would do, drawn while it's selected. */
 const drawPreview: Record<CommandName, Preview> = {
-    backup(canvas, upper, lower, { install, measure, backups }) {
+    backup(canvas, upper, lower, { install, usage, backups }) {
         if (!install) return;
         const { volumes, databases } = install;
         const isSmall = canvas.size === 'small';
-        const bytes = measure && Math.sumPrecise(measure.sizes.values());
+        const bytes = usage && Math.sumPrecise(usage.sizes.values());
         drawVolumes(
             canvas,
             canvas.panel(upper, 'What gets saved', {
@@ -355,7 +364,7 @@ const drawPreview: Record<CommandName, Preview> = {
                       : `${formatSize(bytes)} in ${plural(volumes.length, 'volume')}`,
             }),
             volumes,
-            measure?.sizes ?? null,
+            usage?.sizes ?? null,
             backups[0],
         );
 
@@ -391,13 +400,13 @@ const drawPreview: Record<CommandName, Preview> = {
                   ]),
         ];
         const row = drawFacts(canvas, inner, facts);
-        if (!measure) return;
-        const shortage = checkSpace(measure, databases, 'hot');
-        const { free } = measure.folder;
+        if (!usage) return;
+        const shortage = checkSpace(usage, databases, 'hot');
+        const { free } = usage.folder;
         drawDisk(
             canvas,
             { ...inner, y: isSmall ? row : row + 1 },
-            measure.folder,
+            usage.folder,
             {
                 added: size ?? 0,
                 isTight: Boolean(shortage),

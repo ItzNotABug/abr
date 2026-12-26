@@ -16,7 +16,7 @@ export interface Source extends Target {
     prepare?: () => Promise<void>;
 }
 
-export interface ArchiveContents {
+interface ArchiveContents {
     /** By volume, in the order of the archive. */
     sources: Map<string, Source>;
     /** Files from the `appwrite` folder, relative to it. */

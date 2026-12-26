@@ -99,9 +99,9 @@ export function timeSince(date: Date): string {
 }
 
 /** The time left, going by the time so far. Empty in the first seconds, when it would only be a guess. */
-export function timeLeft(elapsed: number, share: number): string {
-    if (elapsed < 5000 || share < 0.03 || share >= 1) return '';
-    const seconds = (elapsed / share - elapsed) / 1000;
+export function timeLeft(elapsed: number, fraction: number): string {
+    if (elapsed < 5000 || fraction < 0.03 || fraction >= 1) return '';
+    const seconds = (elapsed / fraction - elapsed) / 1000;
     if (seconds < 10) return 'A few seconds left';
     if (seconds < 55)
         return `About ${Math.ceil(seconds / 10) * 10} seconds left`;

@@ -2,7 +2,7 @@ import { buildsVolume, volumeName } from '../../appwrite/volumes';
 import { engines } from '../../databases';
 import { formatSize } from '../../format';
 import { volumeLabel } from '../text';
-import { clamp, length, type Canvas, type Rect } from './canvas';
+import { clamp, textWidth, type Canvas, type Rect } from './canvas';
 import type { Color } from './theme';
 
 /** A block of the map: one volume, or all the small ones together. */
@@ -55,7 +55,7 @@ function group(
 
 function isReadable({ width, height, label }: Block): boolean {
     return (
-        width >= Math.max(smallest.width, length(label) + 4) &&
+        width >= Math.max(smallest.width, textWidth(label) + 4) &&
         height >= smallest.height
     );
 }
@@ -182,7 +182,7 @@ export function drawMovingMap(
         canvas.text(
             x + 1,
             y + 1,
-            length(amount) <= width - 2 ? amount : formatSize(done),
+            textWidth(amount) <= width - 2 ? amount : formatSize(done),
             { on, color: isDone || isMoving ? 'text' : 'soft' },
         );
         if (!isMoving) continue;

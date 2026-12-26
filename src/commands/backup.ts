@@ -59,15 +59,15 @@ export async function backup(
     ui.next();
     await warnLeftovers(ui);
     const startedAt = Date.now();
-    const measured = await measuring.measured;
-    const shortage = checkSpace(measured, install.databases, type);
+    const usage = await measuring.usage;
+    const shortage = checkSpace(usage, install.databases, type);
     if (shortage && !options.yes && !(await ui.confirmSpace(shortage))) {
         throw new Cancelled();
     }
 
     const result = await createBackup({
         install,
-        measure: measured,
+        usage,
         type,
         passphrase,
         scheduled: options.keep !== undefined,
@@ -111,19 +111,19 @@ function deleteOld(keep: number, { file }: BackupResult, ui: Ui): string[] {
 }
 
 function report(
-    { file, downtime, answers }: BackupResult,
+    { file, downtime, isUp }: BackupResult,
     { notCovered }: Install,
     took: number,
 ): Report {
     return {
-        title: !answers
+        title: !isUp
             ? 'Backup complete, but Appwrite doesn’t answer yet'
             : notCovered.length
               ? 'Backup complete, but something isn’t in it'
               : downtime
                 ? `Backup complete, Appwrite was off for ${formatDuration(downtime)}`
                 : 'Backup complete, Appwrite was never off',
-        failed: !answers,
+        failed: !isUp,
         facts: [
             ['File', file.path],
             [
@@ -133,7 +133,7 @@ function report(
             ['Took', formatDuration(took)],
         ],
         notes: [
-            ...(answers
+            ...(isUp
                 ? []
                 : [
                       'Look at "docker compose logs appwrite" in the appwrite folder.',

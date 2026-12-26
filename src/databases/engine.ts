@@ -1,7 +1,7 @@
 import { compose } from '../appwrite/compose';
 import { docker, dockerList } from '../docker/docker';
 import type { Temporary } from '../docker/temporary';
-import { AbrError, Interrupted } from '../errors';
+import { AbrError, describe, Interrupted } from '../errors';
 
 /** A database of an install: which engine it is and where it runs. */
 export interface InstalledDatabase {
@@ -40,7 +40,7 @@ export interface CopyOptions extends Target {
     /** The bytes of the live volume. */
     size: number;
     /** Gets how much of the database is copied or loaded, from 0 to 1. */
-    onProgress: (share: number) => void;
+    onProgress: (fraction: number) => void;
 }
 
 /**
@@ -98,7 +98,7 @@ export abstract class DatabaseEngine {
     }
 
     /** What a backup can go without, as patterns relative to the volume. The database makes it again. */
-    async disposable(_live: LiveDatabase): Promise<string[]> {
+    async leftOut(_live: LiveDatabase): Promise<string[]> {
         return [];
     }
 
@@ -120,9 +120,8 @@ export abstract class DatabaseEngine {
             return await this.take(live, options);
         } catch (error) {
             if (error instanceof Interrupted) throw error;
-            const reason = error instanceof Error ? error.message : error;
             throw new AbrError(
-                `${this.name} could not be copied: ${reason}`,
+                `${this.name} could not be copied: ${describe(error).message}`,
                 'Choose "Pause it" (semi-hot) instead, it needs no copy first.',
                 { cause: error },
             );
@@ -221,7 +220,7 @@ ${script}\ndu -sb /snapshot`,
 }
 
 /** A copy that's compared with the server. All three are shell scripts, each table is a line in both lists. */
-export interface CheckedCopy {
+interface CheckedCopy {
     script: string;
     /** Prints the tables on the server. */
     tables: string;

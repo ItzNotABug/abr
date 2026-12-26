@@ -14,8 +14,8 @@ export function stopScreen(
     const keepGoing: Option = {
         label: 'Keep going',
         get detail() {
-            const share = job.share ?? 0;
-            const left = timeLeft(job.elapsed, share).toLowerCase();
+            const fraction = job.fraction ?? 0;
+            const left = timeLeft(job.elapsed, fraction).toLowerCase();
             return `${job.percent ?? 0}% done${left && `, ${left}`}. It’s still running.`;
         },
     };

@@ -7,7 +7,7 @@ export class Stack {
     #services: string[] = [];
 
     /** How to bring Appwrite back by hand, `null` if there's nothing to bring back. */
-    get rescue(): string | null {
+    get recoveryCommand(): string | null {
         if (this.#state === 'running') return null;
         return this.#state === 'paused'
             ? 'docker compose unpause'
@@ -79,16 +79,16 @@ export async function readStack(): Promise<StackState> {
     };
 }
 
-export function start(): Promise<string> {
+export function startAppwrite(): Promise<string> {
     return compose(['up', '-d']);
 }
 
 /** How long Appwrite may take to start, slow disks need a while. */
-const startLimit = 3 * 60 * 1000;
+const apiTimeout = 3 * 60 * 1000;
 
 /** Waits until Appwrite's API answers, `false` if it doesn't within a few minutes. */
-export async function answers(signal: AbortSignal): Promise<boolean> {
-    const deadline = Date.now() + startLimit;
+export async function waitUntilUp(signal: AbortSignal): Promise<boolean> {
+    const deadline = Date.now() + apiTimeout;
     // the same request as its own healthcheck, with PHP for images without curl.
     const script = `host="Host: \${_APP_DOMAIN:-localhost}"; url=http://localhost/v1/health/version
 curl -fsS -m 5 -o /dev/null -H "$host" $url || php -r 'exit(file_get_contents($argv[2], false, stream_context_create(["http" => ["header" => $argv[1], "timeout" => 5]])) === false ? 1 : 0);' "$host" $url`;

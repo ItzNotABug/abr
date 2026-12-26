@@ -5,7 +5,7 @@ import { docker, dockerList, type DockerOptions } from './docker';
 /** Marks ABR's own containers and volumes, to find what killed runs left behind. */
 const label = 'com.itznotabug.abr';
 
-export interface TemporaryContainer {
+interface TemporaryContainer {
     image: string;
     /** Names the container `abr-<role>-<id>`. */
     role: string;
@@ -77,7 +77,7 @@ export class Temporary {
     }
 
     /** Runs this docker command at the end, however it ends. */
-    undoWith(args: string[]): void {
+    atEnd(args: string[]): void {
         this.#undo = args;
     }
 

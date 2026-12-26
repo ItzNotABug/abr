@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { checkSpace } from '../src/backup/space';
 import { engines, type InstalledDatabase } from '../src/databases';
-import type { Measure } from '../src/docker/disk';
+import type { DiskUsage } from '../src/docker/disk';
 
 const database = (id: string) =>
     ({
@@ -14,7 +14,7 @@ const measure = (
     docker: number,
     folder = docker,
     sameDisk = true,
-): Measure => ({
+): DiskUsage => ({
     leftOut: [],
     sizes: new Map([
         ['appwrite_appwrite-mariadb', 40],

@@ -6,7 +6,7 @@ import {
     buildsVolume,
     cacheVolume,
     composeKey,
-    skippedVolumes,
+    leftOutVolumes,
 } from '../appwrite/volumes';
 import type { BackupContents } from '../archive/reader';
 import { AbrError } from '../errors';
@@ -36,7 +36,7 @@ export function findRemoval(
         // backups of ABR before 0.2 don't have this volume: replacing it with nothing would lose the only copy.
         (name === buildsVolume ||
             // the cache goes, its previews are of files that go away.
-            (composeKey(name) in skippedVolumes && name !== cacheVolume));
+            (composeKey(name) in leftOutVolumes && name !== cacheVolume));
     const removed = volumes
         // a volume that only looks like Appwrite's may be a copy that someone made by hand.
         .filter(

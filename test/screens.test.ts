@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, mock, test } from 'bun:test';
 import { createTestRenderer } from '@opentui/core/testing';
 import type { Install } from '../src/appwrite/install';
 import type { BackupFile } from '../src/archive/backups';
@@ -295,24 +295,24 @@ function findBrokenFrames(frame: string): string[] {
 
 test('Enter alone never deletes', async () => {
     const { ui, keys, frame } = await openUi(80, 24);
-    let answer: string | null = null;
-    ask(ui.confirmRestore(plan, newest).then((given) => (answer = given)));
+    const answered = mock();
+    ask(ui.confirmRestore(plan, newest).then(answered));
     keys.pressArrow('down');
     keys.pressEnter();
     keys.pressEnter();
     expect(await frame()).toContain('Type it first');
-    expect(answer).toBeNull();
+    expect(answered).not.toHaveBeenCalled();
 
     await keys.typeText('not it');
     keys.pressEnter();
     expect(await frame()).toContain('That’s not it');
-    expect(answer).toBeNull();
+    expect(answered).not.toHaveBeenCalled();
 
     keys.pressKey('u', { ctrl: true });
     await keys.typeText(serverName);
     keys.pressEnter();
     await frame();
-    expect(answer).toBe('restore' as never);
+    expect(answered).toHaveBeenCalledWith('restore');
 });
 
 test('after a backup of this server, the first answer is to go back', async () => {

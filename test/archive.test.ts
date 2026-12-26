@@ -48,7 +48,7 @@ describe('reading a backup', () => {
         expect(contents.dumps).toEqual([]);
     });
 
-    test('of today’s ABR, whose names start with a slash', () => {
+    test('of an older version, whose names start with a slash', () => {
         const contents = read([
             '/backup',
             '/backup/appwrite',

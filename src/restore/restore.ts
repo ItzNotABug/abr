@@ -106,6 +106,7 @@ export async function restoreBackup(
                     temporary,
                     signal: interrupt.signal,
                 });
+                if (volumes.has(redisVolume)) await clearCache(progress);
                 fs.rmSync(path.join(appwriteDir(), unfinishedMark), {
                     force: true,
                 });
@@ -121,7 +122,6 @@ export async function restoreBackup(
 
     progress.next();
     progress.appwrite('starting');
-    if (volumes.has(redisVolume)) await clearCache(progress);
     try {
         await startAppwrite();
     } catch (error) {

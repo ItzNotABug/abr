@@ -67,6 +67,12 @@ function answer(
             { 'WWW-Authenticate': 'Basic realm="abr", charset="UTF-8"' },
         );
     }
+    if (file.expired) {
+        return void reply(
+            410,
+            'This link expired. Ask the sender for a new one.',
+        );
+    }
     if (request.url === '/') {
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         response.end(sharePage(file));

@@ -1,14 +1,15 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import type { BackupFile } from '../src/archive/backups';
 import type { SharedFile } from '../src/share/link';
 import {
     startServer,
     type Download,
     type ShareServer,
 } from '../src/share/server';
-import { parseLifetime } from '../src/share/share';
+import { parseLifetime, startShare } from '../src/share/share';
 
 test.each([
     ['90s', 90_000],
@@ -42,6 +43,7 @@ describe('the server', () => {
             password: 'example-password',
             url: 'https://example.test',
             deadline: Date.now() + 60_000,
+            expired: false,
         };
         server = await startServer(file, (download) =>
             downloads.push(download),
@@ -103,4 +105,51 @@ describe('the server', () => {
             expect((await get(target)).status).toBe(404);
         }
     });
+});
+
+test('a download that runs at the deadline finishes, a new one is refused', async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'abr-share-'));
+    const name = 'backup.tar.zst.gpg';
+    const file = path.join(folder, name);
+    // more than fits into the buffers on the way, so that it still runs at the deadline.
+    const size = 64 * 1024 * 1024;
+    fs.writeFileSync(file, Buffer.from([0x8c]));
+    fs.truncateSync(file, size);
+    // takes the place of cloudflared: says that it's connected, and ends when it's told to.
+    fs.writeFileSync(
+        path.join(folder, 'cloudflared'),
+        `#!/bin/sh
+trap 'exit 0' TERM
+for last; do :; done
+echo "$last" > '${folder}/target'
+echo 'https://example.trycloudflare.com Registered tunnel connection' >&2
+while :; do sleep 0.05; done
+`,
+        { mode: 0o755 },
+    );
+    const which = spyOn(Bun, 'which').mockReturnValue(`${folder}/cloudflared`);
+    try {
+        const share = await startShare(
+            { path: file, name, size, encrypted: true } as BackupFile,
+            300,
+            new AbortController().signal,
+            () => {},
+        );
+        const target = fs.readFileSync(`${folder}/target`, 'utf8').trim();
+        const get = () =>
+            fetch(`${target}/${name}`, {
+                headers: {
+                    Authorization: `Basic ${btoa(`abr:${share.file.password}`)}`,
+                },
+            });
+        const running = await get();
+        while (!share.file.expired) await Bun.sleep(5);
+        expect((await get()).status).toBe(410);
+        expect((await running.arrayBuffer()).byteLength).toBe(size);
+        expect(await share.ended).toBe('expired');
+        expect(share.downloads.map(({ state }) => state)).toEqual(['finished']);
+    } finally {
+        which.mockRestore();
+        fs.rmSync(folder, { recursive: true });
+    }
 });

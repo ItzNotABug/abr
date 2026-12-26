@@ -59,13 +59,19 @@ export async function startShare(
         password: crypto.randomBytes(18).toString('base64url'),
         url: '',
         deadline: 0,
+        expired: false,
     };
     const downloads: Download[] = [];
+    let tunnel: Tunnel;
+    const finishOnceIdle = () => {
+        const isBusy = downloads.some(({ state }) => state === 'running');
+        if (file.expired && !isBusy) tunnel.finish();
+    };
     const server = await startServer(file, (download) => {
         if (!downloads.includes(download)) downloads.push(download);
         onDownload(download);
+        finishOnceIdle();
     });
-    let tunnel: Tunnel;
     try {
         tunnel = await connect(cloudflared, server.port, signal);
     } catch (error) {
@@ -75,12 +81,15 @@ export async function startShare(
     file.url = tunnel.url;
     file.deadline = Date.now() + lifetime;
 
-    const timer = setTimeout(tunnel.finish, lifetime);
+    const timer = setTimeout(() => {
+        file.expired = true;
+        finishOnceIdle();
+    }, lifetime);
     const ended = tunnel.ended.then(() => {
         clearTimeout(timer);
         server.stop();
         if (signal.aborted) return 'stopped';
-        if (Date.now() >= file.deadline) return 'expired';
+        if (file.expired) return 'expired';
         throw new AbrError(
             'The connection to Cloudflare ended, so the link no longer works.',
             'Share the backup again for a new link.',

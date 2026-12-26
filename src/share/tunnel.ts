@@ -16,7 +16,7 @@ export interface Tunnel {
     url: string;
     /** Resolves once cloudflared is gone. */
     ended: Promise<void>;
-    /** Refuses new requests, and ends once the running ones are done. */
+    /** Ends the tunnel, once everything that ABR has sent arrived. */
     finish: () => void;
 }
 
@@ -78,9 +78,9 @@ export async function openTunnel(
             // over TCP, firewalls often block QUIC's UDP.
             '--protocol',
             'http2',
-            // how long downloads that run at the deadline may still take.
+            // how long the last bytes of a download may take after ABR sent them. cloudflared allows no more than 3m.
             '--grace-period',
-            '1h',
+            '3m',
             '--url',
             `http://127.0.0.1:${port}`,
         ],

@@ -13,6 +13,8 @@ export interface SharedFile {
     url: string;
     /** When the link ends. */
     deadline: number;
+    /** Set at the deadline: nothing new starts, but running downloads may finish. */
+    expired: boolean;
 }
 
 /** A download that resumes. curl asks for the password. */

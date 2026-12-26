@@ -36,6 +36,15 @@ export function acquireLock(): Promise<void> {
     });
 }
 
+/** Whether another ABR is making a backup or restoring one. */
+export async function isLocked(): Promise<boolean> {
+    if (held) return false;
+    return acquireLock().then(
+        () => (releaseLock(), false),
+        () => true,
+    );
+}
+
 /** Lets the next backup or restore start. Called before the result is shown, as that may stay open. */
 export function releaseLock(): void {
     held?.close();

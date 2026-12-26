@@ -29,7 +29,13 @@ export interface Schedule extends DailyBackup {
     /** The one with the `appwrite` folder. */
     folder: string;
     /** Whether the last one worked. `waiting` if none was due since it was set up, `edited` if only cron knows the plan. */
-    state: 'waiting' | 'worked' | 'missing' | 'elsewhere' | 'edited';
+    state:
+        | 'waiting'
+        | 'running'
+        | 'worked'
+        | 'missing'
+        | 'elsewhere'
+        | 'edited';
 }
 
 /**
@@ -124,14 +130,13 @@ export function writeSchedule(
     program: string,
     docker: string,
 ): void {
-    if (!plan.encrypt) fs.rmSync(passphraseFile, { force: true });
     if (passphrase) replace(passphraseFile, passphrase, 0o600);
     replace(cronFile, cronText(plan, process.cwd(), program, docker), 0o644);
 }
 
+/** The passphrase stays: its file may be the only copy, and encrypted backups need it. */
 export function removeSchedule(): void {
     fs.rmSync(cronFile, { force: true });
-    fs.rmSync(passphraseFile, { force: true });
 }
 
 /** In one step, so that nothing ever reads half of it. */

@@ -7,6 +7,7 @@ import type { InstalledDatabase } from './databases';
 import { measure, type DiskUsage } from './docker/disk';
 import { dockerList } from './docker/docker';
 import { requireHelper } from './docker/helper';
+import { isLocked } from './docker/lock';
 import { describe } from './errors';
 
 /** This server, as screens show it. */
@@ -31,13 +32,17 @@ export interface Overview {
  */
 export async function readOverview(install?: Install): Promise<Overview> {
     const backups = listBackups();
+    const schedule = readSchedule(backups);
+    if (schedule?.state === 'missing' && (await isLocked())) {
+        schedule.state = 'running';
+    }
     const overview: Overview = {
         install: null,
         problem: null,
         stack: null,
         usage: null,
         backups,
-        schedule: readSchedule(backups),
+        schedule,
     };
     if (!isInstalled()) return overview;
     try {
@@ -92,7 +97,7 @@ export async function whileMeasuring<T>(
 }
 
 /** Measures the install's volumes that exist, the others belong to services that never started. */
-async function measureInstall(
+export async function measureInstall(
     { volumes, databases }: Install,
     signal?: AbortSignal,
 ): Promise<DiskUsage> {

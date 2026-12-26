@@ -13,10 +13,16 @@ import {
     writeSchedule,
     type DailyBackup,
 } from '../backup/schedule';
+import { checkSpace } from '../backup/space';
 import { requireDocker } from '../docker/docker';
 import { AbrError } from '../errors';
-import { timeZone, until } from '../format';
-import { readOverview, whileMeasuring, type Overview } from '../overview';
+import { formatSize, timeZone, until } from '../format';
+import {
+    measureInstall,
+    readOverview,
+    whileMeasuring,
+    type Overview,
+} from '../overview';
 import { passphraseVariable } from '../passphrase';
 import type { Report } from '../ui/ui';
 import type { Context } from './context';
@@ -51,7 +57,7 @@ export async function schedule(
 
     requireCron();
     await requireDocker();
-    await readInstall();
+    const install = await readInstall();
     const overview = known ?? (await readOverview());
     const before = current ?? suggested;
     const wanted: DailyBackup = {
@@ -74,7 +80,10 @@ export async function schedule(
           (isSaved ? null : await ui.askPassphrase('schedule')))
         : null;
     ui.begin('schedule');
-    const lost = plan.encrypt ? [] : passphraseNote();
+    const usage =
+        overview.usage ??
+        (await measureInstall(install, context.interrupt.signal));
+    const shortage = checkSpace(usage, install.databases, plan.type);
     writeSchedule(plan, passphrase, program, Bun.which('docker') ?? '');
     return {
         title: `The daily backup is on, the next one runs ${until(runTimes(plan.daily).next)}`,
@@ -91,10 +100,15 @@ export async function schedule(
             { label: 'Log', value: logFile },
         ],
         notes: [
+            ...(shortage
+                ? [
+                      `Free some space first: a backup may need ${formatSize(shortage.need)}, but only ${formatSize(shortage.free)} are free. Until then none is made.`,
+                  ]
+                : []),
             plan.encrypt
                 ? `Cron reads the passphrase from ${passphraseFile}. Keep a copy of it on another computer, and of some backups too.`
                 : 'Keep some backups on another computer, too.',
-            ...lost,
+            ...(plan.encrypt ? [] : passphraseNote()),
         ],
     };
 }
@@ -102,16 +116,19 @@ export async function schedule(
 function passphraseNote(): string[] {
     return fs.existsSync(passphraseFile)
         ? [
-              `${passphraseFile} is deleted, but your encrypted backups still need that passphrase.`,
+              `Your encrypted backups need the passphrase in ${passphraseFile}, so it stays there.`,
           ]
         : [];
 }
 
 function turnOff({ ui }: Context): Report {
     ui.begin('schedule');
-    const notes = ['Your backups stay.', ...passphraseNote()];
     removeSchedule();
-    return { title: 'The daily backup is off', facts: [], notes };
+    return {
+        title: 'The daily backup is off',
+        facts: [],
+        notes: ['Your backups stay.', ...passphraseNote()],
+    };
 }
 
 function requireRoot(program: string): void {

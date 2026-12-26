@@ -152,6 +152,7 @@ function commandOptions({
 function describeSchedule({ state, daily, folder }: Schedule): string {
     const states = {
         waiting: `At ${daily}, ${until(runTimes(daily).next)}`,
+        running: `At ${daily}, running now`,
         worked: `At ${daily}, the last one worked`,
         missing: `! At ${daily}, the last one is missing`,
         elsewhere: `Belongs to ${folder}`,

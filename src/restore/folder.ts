@@ -13,14 +13,13 @@ import {
     unfinishedMark,
 } from '../appwrite/install';
 import { project } from '../appwrite/volumes';
-import { asRoot } from '../archive/helper';
 import type { BackupFile } from '../archive/library';
 import {
     extractFolder,
     type BackupContents,
     type ReadOptions,
 } from '../archive/reader';
-import { rename } from '../archive/writer';
+import { remove, rename } from '../docker/files';
 import type { InstalledDatabase } from '../databases';
 import { hasImage } from '../docker/docker';
 import { AbrError, DockerError } from '../errors';
@@ -70,13 +69,8 @@ export async function unpackFolder(
 }
 
 /** Removes a folder from {@link unpackFolder} that didn't get used. */
-export async function removeNewFolder(): Promise<void> {
-    const dir = newDir();
-    try {
-        fs.rmSync(dir, { recursive: true, force: true });
-    } catch {
-        await asRoot(path.dirname(dir), ['rm', '-rf', path.basename(dir)]);
-    }
+export function removeNewFolder(): Promise<void> {
+    return remove(newDir());
 }
 
 /** Fails if Appwrite couldn’t start with this folder. */

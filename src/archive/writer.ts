@@ -3,15 +3,9 @@ import * as path from 'node:path';
 import { appwriteDir } from '../appwrite/compose';
 import type { Target } from '../databases';
 import type { Temporary } from '../docker/temporary';
-import { AbrError } from '../errors';
-import {
-    asRoot,
-    checkpoint,
-    gpg,
-    helperImage,
-    hostOwner,
-    record,
-} from './helper';
+import { helperImage } from '../docker/helper';
+import { hostOwner, remove, rename } from '../docker/files';
+import { checkpoint, gpg, record } from './tar';
 import { partialPath } from './library';
 
 /** What to archive as a volume: its live files, or a copy of them. */
@@ -161,16 +155,8 @@ function layOut({ sources, files, leftOut }: ArchiveContents) {
 /** Gives a complete archive its final name, once it's safely on the disk. */
 export async function finishArchive(file: string): Promise<void> {
     const partial = partialPath(file);
-    try {
-        await sync(partial);
-        await rename(partial, file);
-    } catch (error) {
-        throw new AbrError(
-            `The backup is complete, but could not be renamed: ${error instanceof Error ? error.message : error}`,
-            `Rename it by hand: sudo mv "${partial}" "${file}"`,
-            { cause: error },
-        );
-    }
+    await sync(partial);
+    await rename(partial, file);
 }
 
 async function sync(file: string): Promise<void> {
@@ -182,36 +168,9 @@ async function sync(file: string): Promise<void> {
     }
 }
 
-/** Renames a file or folder, as root if it isn't ours. */
-export async function rename(from: string, to: string): Promise<void> {
-    try {
-        fs.renameSync(from, to);
-    } catch (error) {
-        const { code } = error as NodeJS.ErrnoException;
-        if (code !== 'EACCES' && code !== 'EPERM') throw error;
-        let folder = path.dirname(from);
-        while (path.relative(folder, to).startsWith('..')) {
-            folder = path.dirname(folder);
-        }
-        const [source, target] = [from, to].map((name) =>
-            path.relative(folder, name),
-        ) as [string, string];
-        await asRoot(folder, ['mv', '-T', source, target]);
-    }
-}
-
 /** Removes an unfinished archive, if any. */
-export async function removePartial(file: string): Promise<void> {
-    const partial = partialPath(file);
-    try {
-        fs.rmSync(partial, { force: true });
-    } catch {
-        await asRoot(path.dirname(partial), [
-            'rm',
-            '-f',
-            path.basename(partial),
-        ]);
-    }
+export function removePartial(file: string): Promise<void> {
+    return remove(partialPath(file));
 }
 
 /** {@link removePartial} for a forced exit. One that stays is reported by the next backup. */

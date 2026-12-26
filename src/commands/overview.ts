@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import { isInstalled, readInstall, type Install } from '../appwrite/install';
 import { readStack } from '../appwrite/stack';
-import { requireHelper } from '../archive/helper';
+import { requireHelper } from '../docker/helper';
 import { backupsDir, listBackups } from '../archive/library';
 import { readSchedule } from '../backup/schedule';
 import type { InstalledDatabase } from '../databases';

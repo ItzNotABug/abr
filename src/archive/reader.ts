@@ -4,7 +4,9 @@ import { isAppwriteVolume } from '../appwrite/volumes';
 import { engines, type DatabaseEngine } from '../databases';
 import type { Temporary } from '../docker/temporary';
 import { AbrError, DockerError, WrongPassphrase } from '../errors';
-import { checkpoint, gpg, helperImage, hostOwner, record } from './helper';
+import { hostOwner } from '../docker/files';
+import { helperImage } from '../docker/helper';
+import { checkpoint, gpg, record } from './tar';
 import { isEncrypted, type BackupFile } from './library';
 
 /** tar counts positions in blocks of this size. */

@@ -1,6 +1,8 @@
+import type { BackupDetails } from '../archive/details';
+
 /** The ways to make a backup. They differ in what happens to Appwrite meanwhile. */
 export interface BackupType {
-    id: 'hot' | 'semi-hot' | 'cold';
+    id: BackupDetails['type'];
     /** What happens to Appwrite. */
     name: string;
     /** What users of the apps notice. */

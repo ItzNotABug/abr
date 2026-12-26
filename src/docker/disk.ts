@@ -1,5 +1,5 @@
-import { helperImage } from '../archive/helper';
 import { AbrError } from '../errors';
+import { helperImage } from './helper';
 import { Temporary } from './temporary';
 
 /** A disk & its free bytes. Its size identifies it: Docker's layers & volumes report other ids for the same disk. */

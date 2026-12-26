@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { appwriteDir } from '../appwrite/compose';
 import { insideOf, isUnfinished, type Setup } from '../appwrite/install';
-import { requireHelper } from '../archive/helper';
+import { requireHelper } from '../docker/helper';
 import type { BackupContents } from '../archive/reader';
 import {
     backupsDir,

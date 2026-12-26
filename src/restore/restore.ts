@@ -145,7 +145,7 @@ async function clearCache(progress: Progress): Promise<void> {
 redis-cli -e eval "
 local cursor = '0'
 repeat
-    local found = redis.call('SCAN', cursor, 'MATCH', '*cache-*:collection:*', 'COUNT', 1000)
+    local found = redis.call('SCAN', cursor, 'MATCH', '*cache[-:]*', 'COUNT', 1000)
     cursor = found[1]
     if #found[2] > 0 then redis.call('UNLINK', unpack(found[2])) end
 until cursor == '0'" 0`;

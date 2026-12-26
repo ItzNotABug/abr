@@ -8,15 +8,10 @@ import { acquireLock } from '../docker/lock';
 import { AbrError, Cancelled, UsageError, WrongPassphrase } from '../errors';
 import { formatDuration, formatTime } from '../format';
 import { passphraseVariable } from '../passphrase';
-import { readCurrent } from '../restore/current';
 import { removeNewFolder } from '../restore/folder';
-import {
-    checkBackup,
-    planRestore,
-    restoreBackup,
-    type RestorePlan,
-    type RestoreResult,
-} from '../restore/restore';
+import { checkBackup, planRestore, type RestorePlan } from '../restore/plan';
+import { restoreBackup, type RestoreResult } from '../restore/restore';
+import { readServer } from '../restore/server';
 import { missingFacts } from '../ui/text';
 import type { Report } from '../ui/ui';
 import { backup } from './backup';
@@ -44,7 +39,7 @@ export async function restore(
     await requireDocker();
     await acquireLock();
     // fails early if the Appwrite here belongs to another folder, as checking a backup takes long.
-    const { setup } = await readCurrent();
+    const { setup } = await readServer();
 
     const file = await pickBackup(name, 'restore', ui, setup);
     requireOutside(file);
@@ -75,8 +70,8 @@ function report(
     plan: RestorePlan,
     { oldFolder, downtime, isUp }: RestoreResult,
 ): Report {
-    const { file, removal, folder } = plan;
-    const kept = [...removal.filesNotInBackup, ...folder.moved];
+    const { file, keptFiles, folder } = plan;
+    const kept = [...keptFiles, ...folder.moved];
     return {
         title: isUp
             ? 'Restore complete, Appwrite is running'

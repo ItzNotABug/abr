@@ -9,7 +9,6 @@ import {
     describeInstall,
     filesIn,
     insideOf,
-    isUnfinished,
     unfinishedMark,
 } from '../appwrite/install';
 import { project } from '../appwrite/volumes';
@@ -21,16 +20,16 @@ import {
 } from '../archive/reader';
 import type { InstalledDatabase } from '../databases';
 import { hasImage } from '../docker/docker';
-import { remove, rename } from '../docker/files';
-import { AbrError, describe, DockerError } from '../errors';
+import { remove } from '../docker/files';
+import { AbrError, DockerError } from '../errors';
 
 /** Where a backup's `appwrite` folder waits: next to the current one, so that paths with `../` mean the same. */
-function stagedDir(): string {
+export function stagedDir(): string {
     return path.join(process.cwd(), '.abr-restore');
 }
 
 /** What Compose calls the unpacked folder's project, going by the folder. Only if its files don't set a name. */
-const newDirProject = 'abr-restore';
+const stagedProject = 'abr-restore';
 
 /** A backup's `appwrite` folder, unpacked and checked, but not in use yet. */
 export interface NewFolder {
@@ -194,7 +193,7 @@ function findDatabases(
 async function readNewCompose(dir: string): Promise<ComposeConfig> {
     try {
         const config = await readCompose(dir);
-        if (config.name !== newDirProject) return config;
+        if (config.name !== stagedProject) return config;
         return await readCompose(dir, { COMPOSE_PROJECT_NAME: project });
     } catch (error) {
         if (!(error instanceof DockerError)) throw error;
@@ -211,48 +210,4 @@ function incomplete(missing: string[]): AbrError {
         `Appwrite can’t start without ${missing.join(', ')}, and the backup doesn’t have that.`,
         `Put it into ${appwriteDir()}, or right there if it’s a full path, then try again. Nothing was changed.`,
     );
-}
-
-/**
- * Puts the new folder in place of the current one, which is kept under another name. If a part of it fails, everything
- * is as before.
- *
- * @returns the current one's new name, `null` if there was none.
- */
-export async function swapFolders(moved: string[]): Promise<string | null> {
-    const time = new Date().toISOString().slice(0, 19).replaceAll(':', '-');
-    // so that nobody takes the leftovers of a failed restore for the old install.
-    const name = isUnfinished() ? 'unfinished' : 'old';
-    const oldDir = path.join(process.cwd(), `appwrite-${name}-${time}`);
-    const hasOld = fs.existsSync(appwriteDir());
-    const undo: [from: string, to: string][] = [];
-    const move = async (from: string, to: string) => {
-        fs.mkdirSync(path.dirname(to), { recursive: true });
-        await rename(from, to);
-        undo.unshift([to, from]);
-    };
-
-    try {
-        if (hasOld) await move(appwriteDir(), oldDir);
-        for (const name of moved) {
-            const target = path.join(stagedDir(), name);
-            // the backup may have some of the folder's files, but not all.
-            fs.rmSync(target, { recursive: true, force: true });
-            await move(path.join(oldDir, name), target);
-        }
-        await move(stagedDir(), appwriteDir());
-    } catch (error) {
-        for (const [from, to] of undo) await rename(from, to);
-        throw new AbrError(
-            `The appwrite folder can’t be replaced: ${describe(error).message}`,
-            'ABR has to rename it, which fails e.g. if it’s a mount point. Nothing was changed.',
-            { cause: error },
-        );
-    }
-    return hasOld ? path.basename(oldDir) : null;
-}
-
-/** Removes the mark of an unfinished restore, once all data is back. */
-export function finishFolder(): void {
-    fs.rmSync(path.join(appwriteDir(), unfinishedMark), { force: true });
 }

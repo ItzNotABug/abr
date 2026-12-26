@@ -7,7 +7,7 @@ import { engines } from '../src/databases';
 import { AbrError } from '../src/errors';
 import { Interrupt } from '../src/interrupt';
 import type { Overview } from '../src/overview';
-import type { RestorePlan } from '../src/restore/restore';
+import type { RestorePlan } from '../src/restore/plan';
 import { TerminalUi } from '../src/ui/terminal/terminal';
 import { serverName, Window } from '../src/ui/terminal/window';
 
@@ -85,15 +85,13 @@ const plan: RestorePlan = {
         dumps: [],
         filesEnd: 0,
     },
-    current: volumes,
-    removal: {
-        containers: ['a', 'b'],
-        volumes: [...volumes.keys()],
-        folder: true,
-        filesNotInBackup: ['extra.yml', 'clickhouse-config.xml'],
-        keepsBuilds: false,
-        problem: null,
-    },
+    problem: null,
+    hasFolder: true,
+    containers: ['a', 'b'],
+    volumes: [...volumes.keys()],
+    sizes: volumes,
+    keptFiles: ['extra.yml', 'clickhouse-config.xml'],
+    keepsBuilds: false,
     folder: {
         databases: [],
         images: ['one'],
@@ -208,15 +206,7 @@ const scenes: Record<string, (session: Session) => void> = {
     files: ({ ui }) => ask(ui.chooseFile(backups, 'restore', install)),
     confirm: ({ ui }) => ask(ui.confirmRestore(plan, null)),
     'confirm on an empty server': ({ ui }) =>
-        ask(
-            ui.confirmRestore(
-                {
-                    ...plan,
-                    removal: { ...plan.removal, containers: [], volumes: [] },
-                },
-                null,
-            ),
-        ),
+        ask(ui.confirmRestore({ ...plan, containers: [], volumes: [] }, null)),
     progress: ({ ui }) => {
         ui.begin('backup');
         ui.plan(['Copy MariaDB', 'Snapshot ClickHouse', 'Write the file']);

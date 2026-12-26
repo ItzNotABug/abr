@@ -5,7 +5,7 @@ import type { DailyBackup } from '../backup/schedule';
 import type { Shortage } from '../docker/disk';
 import type { Overview } from '../overview';
 import type { Progress } from '../progress';
-import type { RestorePlan } from '../restore/restore';
+import type { RestorePlan } from '../restore/plan';
 import type { Download } from '../share/server';
 import type { Share } from '../share/share';
 

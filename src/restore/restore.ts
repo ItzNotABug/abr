@@ -1,46 +1,23 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { appwriteDir } from '../appwrite/compose';
+import { isUnfinished, unfinishedMark } from '../appwrite/install';
 import { startAppwrite, waitUntilUp } from '../appwrite/stack';
 import { composeKey, project } from '../appwrite/volumes';
-import { backupsDir, type BackupFile } from '../archive/backups';
-import {
-    extractVolumes,
-    readBackup,
-    type BackupContents,
-} from '../archive/reader';
+import { extractVolumes } from '../archive/reader';
 import type { InstalledDatabase } from '../databases';
-import { findShortage, measure, type Disk } from '../docker/disk';
 import { docker, requireImage } from '../docker/docker';
+import { rename } from '../docker/files';
 import { Temporary } from '../docker/temporary';
 import { AbrError, describe, DockerError } from '../errors';
-import { formatSize } from '../format';
-import type { Interrupt } from '../interrupt';
 import { followVolumes, type Progress } from '../progress';
-import { readCurrent } from './current';
+import { stagedDir } from './folder';
 import {
-    finishFolder,
-    swapFolders,
-    unpackFolder,
-    type NewFolder,
-} from './folder';
-import { findRemoval, type Removal } from './removal';
-
-/** A checked backup and what it replaces. Nothing is changed yet. */
-export interface RestorePlan {
-    file: BackupFile;
-    contents: BackupContents;
-    removal: Removal;
-    /** The bytes of the volumes that are here now. */
-    current: Map<string, number>;
-    /** The backup's `appwrite` folder, ready next to the current one. */
-    folder: NewFolder;
-}
-
-interface RestoreOptions {
-    /** `null` if the backup isn't encrypted. */
-    passphrase: string | null;
-    interrupt: Interrupt;
-    progress: Progress;
-}
+    checkAgain,
+    type Replaced,
+    type RestoreOptions,
+    type RestorePlan,
+} from './plan';
 
 export interface RestoreResult {
     /** The name of the folder with the replaced install's files, if there was one. */
@@ -49,75 +26,6 @@ export interface RestoreResult {
     downtime: number;
     /** `false` if Appwrite was started, but didn't answer for a few minutes. */
     isUp: boolean;
-}
-
-/** Reads the whole backup, so that a damaged one is found before anything changes. */
-export async function checkBackup(
-    file: BackupFile,
-    { passphrase, interrupt, progress }: RestoreOptions,
-): Promise<BackupContents> {
-    progress.plan(['Check the backup']);
-    progress.next();
-    const temporary = new Temporary();
-    interrupt.onForce(() => temporary.removeLater());
-    try {
-        return await readBackup(file, {
-            passphrase,
-            temporary,
-            signal: interrupt.signal,
-            onProgress: (bytes) => progress.amount(bytes, file.size),
-        });
-    } finally {
-        await temporary.remove();
-    }
-}
-
-/**
- * Finds what a checked backup would replace, and prepares its `appwrite` folder. Fails if it can't be restored, before
- * anything changes.
- */
-export async function planRestore(
-    file: BackupFile,
-    contents: BackupContents,
-    { passphrase, interrupt }: RestoreOptions,
-): Promise<RestorePlan> {
-    const removal = findRemoval(contents, await readCurrent());
-    const { sizes, docker: disk } = await measure(
-        removal.volumes,
-        backupsDir(),
-    );
-    requireSpace(file, contents, disk, sizes);
-
-    const temporary = new Temporary();
-    interrupt.onForce(() => temporary.removeLater());
-    const folder = await unpackFolder(
-        file,
-        contents,
-        removal.filesNotInBackup,
-        { passphrase, temporary, signal: interrupt.signal },
-    ).finally(() => temporary.remove());
-    return {
-        file,
-        contents,
-        removal,
-        current: sizes,
-        folder,
-    };
-}
-
-/**
- * Looks again right before the deletion. Appwrite ran on while the question was open and images were downloaded, so a
- * build may use a volume by now, or the disk is fuller.
- */
-async function checkAgain({
-    file,
-    contents,
-    current,
-}: RestorePlan): Promise<Removal> {
-    // without the volumes: counting them again takes long and changes little.
-    const { docker: disk } = await measure([], backupsDir());
-    requireSpace(file, contents, disk, current);
-    return findRemoval(contents, await readCurrent());
 }
 
 /** Replaces the current install with the backup and starts it. Only after the user agreed to the plan. */
@@ -165,12 +73,12 @@ export async function restoreBackup(
                 ),
             async () => {
                 progress.next();
-                const removal = await checkAgain(plan);
+                const old = await checkAgain(plan);
                 oldFolder = await swapFolders(folder.moved);
                 changing = true;
                 startedAt = Date.now();
                 progress.appwrite('stopped');
-                await removeInstall(removal);
+                await removeInstall(old);
 
                 progress.next();
                 await createVolumes(volumes.keys());
@@ -198,7 +106,9 @@ export async function restoreBackup(
                     temporary,
                     signal: interrupt.signal,
                 });
-                finishFolder();
+                fs.rmSync(path.join(appwriteDir(), unfinishedMark), {
+                    force: true,
+                });
                 changing = false;
             },
         );
@@ -225,6 +135,45 @@ export async function restoreBackup(
     return { oldFolder, downtime: Date.now() - startedAt, isUp };
 }
 
+/**
+ * Puts the new folder in place of the current one, which is kept under another name. If a part of it fails, everything
+ * is as before.
+ *
+ * @returns the current one's new name, `null` if there was none.
+ */
+export async function swapFolders(moved: string[]): Promise<string | null> {
+    const time = new Date().toISOString().slice(0, 19).replaceAll(':', '-');
+    // so that nobody takes the leftovers of a failed restore for the old install.
+    const name = isUnfinished() ? 'unfinished' : 'old';
+    const oldDir = path.join(process.cwd(), `appwrite-${name}-${time}`);
+    const hasOld = fs.existsSync(appwriteDir());
+    const undo: [from: string, to: string][] = [];
+    const move = async (from: string, to: string) => {
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        await rename(from, to);
+        undo.unshift([to, from]);
+    };
+
+    try {
+        if (hasOld) await move(appwriteDir(), oldDir);
+        for (const name of moved) {
+            const target = path.join(stagedDir(), name);
+            // the backup may have some of the folder's files, but not all.
+            fs.rmSync(target, { recursive: true, force: true });
+            await move(path.join(oldDir, name), target);
+        }
+        await move(stagedDir(), appwriteDir());
+    } catch (error) {
+        for (const [from, to] of undo) await rename(from, to);
+        throw new AbrError(
+            `The appwrite folder can’t be replaced: ${describe(error).message}`,
+            'ABR has to rename it, which fails e.g. if it’s a mount point. Nothing was changed.',
+            { cause: error },
+        );
+    }
+    return hasOld ? path.basename(oldDir) : null;
+}
+
 async function downloadImages(
     images: string[],
     signal: AbortSignal,
@@ -246,7 +195,7 @@ async function downloadImages(
 const incomplete =
     'Appwrite is incomplete now. Run "abr restore" again to replace it.';
 
-async function removeInstall({ containers, volumes }: Removal): Promise<void> {
+async function removeInstall({ containers, volumes }: Replaced): Promise<void> {
     if (containers.length) {
         // with their anonymous volumes, e.g. those of MongoDB's image.
         await docker(['rm', '-f', '-v', ...containers], { untimed: true });
@@ -290,39 +239,5 @@ async function loadDumps(
                 progress.moved(engine.volume, fraction * size),
         });
         progress.moved(engine.volume, size);
-    }
-}
-
-/** How much larger a loaded dump can be, for backups that don't say it. */
-const dumpGrowth = 15;
-
-/**
- * Fails if the backup won't fit. Once the current install is gone, there's no way back.
- *
- * @param removed the bytes of each volume that a restore removes.
- */
-function requireSpace(
-    { details }: BackupFile,
-    { volumes, dumps }: BackupContents,
-    disk: Disk,
-    removed: Map<string, number>,
-): void {
-    const freed = Math.sumPrecise(removed.values());
-    const archive = Math.sumPrecise(volumes.values());
-    const loaded = dumps.map(
-        ({ volume }) =>
-            details?.volumes[volume] ?? (volumes.get(volume) ?? 0) * dumpGrowth,
-    );
-    const shortage = findShortage([
-        [
-            { ...disk, free: disk.free + freed },
-            archive + Math.sumPrecise(loaded),
-        ],
-    ]);
-    if (shortage) {
-        throw new AbrError(
-            `The backup needs ${formatSize(shortage.need)} on Docker’s disk, but only ${formatSize(shortage.free)} would be free.`,
-            'Free some space, then try again. Nothing was changed.',
-        );
     }
 }

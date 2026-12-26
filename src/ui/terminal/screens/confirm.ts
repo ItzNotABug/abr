@@ -1,6 +1,6 @@
 import type { BackupFile } from '../../../archive/backups';
 import { ago, formatShortTime, formatSize, plural } from '../../../format';
-import type { RestorePlan } from '../../../restore/restore';
+import type { RestorePlan } from '../../../restore/plan';
 import {
     describeTarget,
     keptFacts,
@@ -37,10 +37,9 @@ export function confirmScreen(
     saved: BackupFile | null,
     onAnswer: (answer: Answer) => void,
 ): Screen {
-    const { removal } = plan;
-    const deletes = removal.volumes.length > 0 || removal.containers.length > 0;
+    const deletes = plan.volumes.length > 0 || plan.containers.length > 0;
     // a backup needs an install that can be read.
-    const canBackUp = deletes && removal.folder && !removal.problem && !saved;
+    const canBackUp = deletes && plan.hasFolder && !plan.problem && !saved;
     const safe: AnswerOption = canBackUp
         ? {
               answer: 'backup',
@@ -184,14 +183,14 @@ interface Change {
 
 /** What differs first, then the largest volumes, then all others together. */
 function listChanges(
-    { contents, current, removal }: RestorePlan,
+    { contents, volumes: removed, sizes }: RestorePlan,
     limit: number,
     saved: BackupFile | null,
 ): Change[] {
-    const names = new Set([...removal.volumes, ...contents.volumes.keys()]);
+    const names = new Set([...removed, ...contents.volumes.keys()]);
     const volumes = [...names]
         .map((name) => {
-            const now = current.get(name);
+            const now = sizes.get(name);
             const then = contents.volumes.get(name);
             // what's lost goes before what's new, and both before the rest.
             const rank = then === undefined ? 0 : now === undefined ? 1 : 2;
@@ -289,7 +288,7 @@ function drawTimeLine(
 
 /** What the table doesn't show. The most important first, as a small window may not have room for all. */
 function listFacts(plan: RestorePlan, saved: BackupFile | null): Fact[] {
-    const { removal, folder } = plan;
+    const { problem, folder } = plan;
     const facts: Fact[] = [{ label: 'Replaces', value: describeTarget(plan) }];
     const warn = (label: string, value: string) =>
         facts.push({ label, value, color: 'warn' });
@@ -297,7 +296,7 @@ function listFacts(plan: RestorePlan, saved: BackupFile | null): Fact[] {
         const value = `✓ This server, ${ago(saved.createdAt)}, ${formatSize(saved.size)}. You can come back to it`;
         facts.unshift({ label: 'Saved', value, color: 'good' });
     }
-    if (removal.problem) warn('Problem', removal.problem);
+    if (problem) warn('Problem', problem);
     for (const missing of missingFacts(plan)) warn('Missing', missing);
     for (const [label, value] of keptFacts(plan)) facts.push({ label, value });
     if (folder.images.length) {

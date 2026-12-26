@@ -7,7 +7,7 @@ import { formatDuration } from '../../format';
 import type { Interrupt } from '../../interrupt';
 import type { Overview } from '../../overview';
 import type { AppwriteState } from '../../progress';
-import type { RestorePlan } from '../../restore/restore';
+import type { RestorePlan } from '../../restore/plan';
 import type { Download } from '../../share/server';
 import type { Share } from '../../share/share';
 import { PlainUi } from '../plain';

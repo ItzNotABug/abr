@@ -13,8 +13,8 @@ import { isAppwriteVolume, project } from '../appwrite/volumes';
 import { dockerList } from '../docker/docker';
 import { AbrError, DockerError } from '../errors';
 
-/** The Appwrite that a restore from this folder replaces. */
-export interface Current {
+/** What this server has of the Appwrite that a restore from this folder replaces. */
+export interface Server {
     /** `null` if there's none, or Compose can't read it. */
     setup: Setup | null;
     /** What's wrong with it, if anything. */
@@ -24,7 +24,7 @@ export interface Current {
     volumes: Volume[];
 }
 
-export interface Volume {
+interface Volume {
     name: string;
     /** Whether Compose created it for this project. */
     isOwn: boolean;
@@ -38,7 +38,7 @@ export interface Volume {
  *
  * It's this folder's if one of its containers was started from here, or if it runs with the same key.
  */
-export async function readCurrent(): Promise<Current> {
+export async function readServer(): Promise<Server> {
     const { setup, problem, key } = await readSetup();
     if (setup && setup.project !== project) {
         throw new AbrError(
@@ -79,7 +79,7 @@ export async function readCurrent(): Promise<Current> {
 const keyVariable = '_APP_OPENSSL_KEY_V1';
 
 async function readSetup(): Promise<
-    Pick<Current, 'setup' | 'problem'> & { key?: string | null }
+    Pick<Server, 'setup' | 'problem'> & { key?: string | null }
 > {
     if (!isInstalled()) return { setup: null, problem: null };
     try {

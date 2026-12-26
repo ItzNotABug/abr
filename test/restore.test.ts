@@ -13,9 +13,10 @@ import * as path from 'node:path';
 import type { ComposeConfig } from '../src/appwrite/compose';
 import { unfinishedMark } from '../src/appwrite/install';
 import type { BackupContents } from '../src/archive/reader';
-import { readCurrent, type Current } from '../src/restore/current';
-import { checkFolder, swapFolders } from '../src/restore/folder';
-import { findRemoval } from '../src/restore/removal';
+import { checkFolder } from '../src/restore/folder';
+import { findReplaced } from '../src/restore/plan';
+import { swapFolders } from '../src/restore/restore';
+import { readServer, type Server } from '../src/restore/server';
 
 /** Answers like Docker on a server with the containers, volumes and Compose config in the files next to it. */
 const fakeDocker = `#!/bin/sh
@@ -118,13 +119,13 @@ describe('which Appwrite a restore replaces', () => {
     test('the one of this folder', async () => {
         runsFrom(install('here'));
         compose();
-        const current = await readCurrent();
+        const current = await readServer();
         expect(current.problem).toBeNull();
         expect(current.containers).toEqual(['appwrite', 'appwrite-mariadb']);
     });
 
     test('nothing on an empty server', async () => {
-        const current = await readCurrent();
+        const current = await readServer();
         expect(current).toEqual({
             setup: null,
             problem: null,
@@ -135,7 +136,7 @@ describe('which Appwrite a restore replaces', () => {
 
     test('its own, even if Compose can’t read it anymore', async () => {
         runsFrom(install('here'));
-        const { problem, containers } = await readCurrent();
+        const { problem, containers } = await readServer();
         expect(problem).toContain('yaml: broken');
         expect(containers).toHaveLength(2);
     });
@@ -151,48 +152,48 @@ describe('which Appwrite a restore replaces', () => {
         withKey('own$$key');
         runsFrom('/usr/src/code/appwrite');
         answer({ variables: ['A=1', '_APP_OPENSSL_KEY_V1=own$key'] });
-        expect((await readCurrent()).containers).toHaveLength(2);
+        expect((await readServer()).containers).toHaveLength(2);
 
         withKey('another');
-        await expect(readCurrent()).rejects.toThrow('_APP_OPENSSL_KEY_V1');
+        await expect(readServer()).rejects.toThrow('_APP_OPENSSL_KEY_V1');
 
         // the restore ended after its folder with another key was in place, but before the containers were gone.
         fs.writeFileSync(`appwrite/${unfinishedMark}`, '');
-        expect((await readCurrent()).containers).toHaveLength(2);
+        expect((await readServer()).containers).toHaveLength(2);
     });
 
     test('never another project', async () => {
         install('here');
         compose({ name: 'staging' });
         runsFrom(install('production'));
-        await expect(readCurrent()).rejects.toThrow('project staging');
+        await expect(readServer()).rejects.toThrow('project staging');
     });
 
     test('never one of another folder', async () => {
         const production = install('production');
         runsFrom(production);
-        await expect(readCurrent()).rejects.toThrow(production);
+        await expect(readServer()).rejects.toThrow(production);
 
         install('here');
         compose();
-        await expect(readCurrent()).rejects.toThrow(production);
+        await expect(readServer()).rejects.toThrow(production);
     });
 
     test('never one that nothing connects with this folder', async () => {
         runsFrom('/usr/src/code/appwrite');
-        await expect(readCurrent()).rejects.toThrow('not in this folder');
+        await expect(readServer()).rejects.toThrow('not in this folder');
 
         // Compose can't read it, so it may be another one.
         install('here');
-        await expect(readCurrent()).rejects.toThrow('yaml: broken');
+        await expect(readServer()).rejects.toThrow('yaml: broken');
 
         answer({
             containers: [],
             volumes: ['appwrite_appwrite-mariadb\tappwrite'],
         });
-        await expect(readCurrent()).rejects.toThrow('yaml: broken');
+        await expect(readServer()).rejects.toThrow('yaml: broken');
         fs.rmSync(path.join(root, 'here/appwrite'), { recursive: true });
-        await expect(readCurrent()).rejects.toThrow(
+        await expect(readServer()).rejects.toThrow(
             'nothing tells which folder',
         );
     });
@@ -204,7 +205,7 @@ describe('what a restore removes', () => {
         isOwn,
         usedBy,
     });
-    const current: Current = {
+    const here: Server = {
         setup: null,
         problem: null,
         containers: [],
@@ -220,22 +221,22 @@ describe('what a restore removes', () => {
     test('only Appwrite’s volumes, and no builds if an old backup has none', () => {
         install('here', ['extra.yml']);
         const old = contents(['appwrite_appwrite-mariadb']);
-        const removal = findRemoval(old, current);
-        expect(removal.keepsBuilds).toBe(true);
-        expect(removal.volumes).toEqual([
+        const replaced = findReplaced(old, here);
+        expect(replaced.keepsBuilds).toBe(true);
+        expect(replaced.volumes).toEqual([
             'appwrite_appwrite-cache',
             'appwrite_appwrite-mariadb',
         ]);
-        expect(removal.filesNotInBackup).toEqual(['extra.yml']);
+        expect(replaced.keptFiles).toEqual(['extra.yml']);
 
         const full = contents(['appwrite_appwrite-mariadb', 'appwrite-builds']);
-        const { volumes, keepsBuilds } = findRemoval(full, current);
+        const { volumes, keepsBuilds } = findReplaced(full, here);
         expect(keepsBuilds).toBe(false);
         expect(volumes).toContain('appwrite-builds');
 
         // the name before Appwrite 2.0, which ABR 0.0.2 saved for any version.
         const before2 = contents(['appwrite_appwrite-builds']);
-        expect(findRemoval(before2, current).keepsBuilds).toBe(true);
+        expect(findReplaced(before2, here).keepsBuilds).toBe(true);
     });
 
     test('nothing that another container uses', async () => {
@@ -246,8 +247,8 @@ describe('what a restore removes', () => {
         install('here');
         compose();
         const full = contents(['appwrite-builds']);
-        const now = await readCurrent();
-        expect(() => findRemoval(full, now)).toThrow('build-1');
+        const now = await readServer();
+        expect(() => findReplaced(full, now)).toThrow('build-1');
     });
 });
 

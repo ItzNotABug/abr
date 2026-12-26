@@ -41,7 +41,6 @@ export function progressScreen(job: Job): Screen {
                           : 'stop, Appwrite starts again',
             },
             { key: 'L', action: isLogOpen ? 'close the log' : 'whole log' },
-            { key: '?', action: 'all keys' },
         ],
         onKey({ name }) {
             if (name === 'l') isLogOpen = !isLogOpen;

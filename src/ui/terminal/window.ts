@@ -49,7 +49,6 @@ export const serverName = os.hostname().split('.')[0] || 'localhost';
 /** The full screen: a strip on top, one {@link Screen} below it & the keys at the bottom. */
 export class Window {
     #screen: Screen | null = null;
-    #isHelpOpen = false;
     #theme: Theme;
     readonly #timer: ReturnType<typeof setInterval>;
 
@@ -110,7 +109,6 @@ export class Window {
 
     show(screen: Screen): void {
         this.#screen = screen;
-        this.#isHelpOpen = false;
         this.redraw();
     }
 
@@ -153,15 +151,10 @@ export class Window {
     #press(key: KeyEvent): void {
         const screen = this.#screen;
         if (!screen) return;
-        if (this.#isHelpOpen) {
-            this.#isHelpOpen = false;
-            return;
-        }
         // keys that type something: no control characters & no Alt.
         const isText = !key.ctrl && !key.meta && isPrintable(key.sequence);
         if (isText && this.#type(key.sequence)) return;
-        if (key.sequence === '?') this.#isHelpOpen = true;
-        else screen.onKey?.(key);
+        screen.onKey?.(key);
     }
 
     /** Whether a field took the text. */
@@ -194,14 +187,11 @@ export class Window {
             width: width - 2,
             height: height - top - 2,
         });
-        if (this.#isHelpOpen) drawHelp(canvas, this.#screen.hints());
         this.#drawHints(canvas);
     }
 
     #drawHints(canvas: Canvas): void {
-        const hints = this.#isHelpOpen
-            ? [{ key: 'any key', action: 'back' }]
-            : (this.#screen?.hints() ?? []);
+        const hints = this.#screen?.hints() ?? [];
         let x = 1;
         for (const { key, action } of hints) {
             x = drawKey(canvas, x, canvas.height - 1, key);
@@ -254,36 +244,6 @@ function drawStrip(canvas: Canvas, title: string, status: Status): void {
         color: isAlert ? 'onWarn' : status.color,
     });
     canvas.text(x + 2, 0, status.text, { on, color, max: end - x - 2 });
-}
-
-/** The keys that work on this screen, also those without room at the bottom. */
-function drawHelp(canvas: Canvas, hints: Hint[]): void {
-    const keys = hints.flatMap((hint) =>
-        hint.key === '?'
-            ? []
-            : hint.key === '↑↓'
-              ? [
-                    { key: '↑↓ J K', action: 'choose' },
-                    { key: 'Home End', action: 'first and last' },
-                ]
-              : [hint],
-    );
-    if (!hints.some(({ key }) => key === 'Ctrl+C')) {
-        keys.push({ key: 'Ctrl+C', action: 'stop' });
-    }
-    const rect: Rect = {
-        x: Math.floor((canvas.width - 52) / 2),
-        y: Math.floor((canvas.height - keys.length - 4) / 2),
-        width: 52,
-        height: keys.length + 4,
-    };
-    canvas.fill(rect, 'base');
-    canvas.panel(rect, 'All keys');
-    keys.forEach(({ key, action }, i) => {
-        const y = rect.y + 2 + i;
-        drawKey(canvas, rect.x + 3, y, key);
-        canvas.text(rect.x + 15, y, action, { color: 'muted', max: 34 });
-    });
 }
 
 /** A key, the same everywhere. Returns the column after it. */

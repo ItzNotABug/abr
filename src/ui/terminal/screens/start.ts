@@ -98,7 +98,6 @@ export function startScreen(
         hints: () => [
             { key: '↑↓', action: 'choose' },
             { key: 'Enter', action: choice.selected.label.toLowerCase() },
-            { key: '?', action: 'all keys' },
             { key: 'Q', action: 'quit' },
         ],
         onKey(key) {

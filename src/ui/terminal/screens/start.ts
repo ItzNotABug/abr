@@ -10,21 +10,13 @@ import {
 import { checkSpace } from '../../../backup/space';
 import { backupType } from '../../../backup/types';
 import { sum } from '../../../backup/backup';
-import { formatDuration, formatShortTime, formatSize } from '../../../format';
-import {
-    ago,
-    plural,
-    shareable,
-    timeSince,
-    until,
-    type Fact,
-} from '../../text';
+import { formatDuration, formatSize } from '../../../format';
+import { ago, plural, shareable, until, type Fact } from '../../text';
 import type { CommandName, Overview } from '../../ui';
 import { columns, length, type Canvas, type Rect } from '../canvas';
 import { Choice } from '../choice';
 import {
     drawBackups,
-    drawContents,
     drawDisk,
     drawFacts,
     drawHistory,
@@ -35,6 +27,7 @@ import {
     type Option,
 } from '../panels';
 import { serverName, type Screen } from '../window';
+import { drawFile } from './files';
 import { drawDay, drawKept } from './schedule';
 
 interface CommandOption extends Option {
@@ -445,80 +438,23 @@ const drawPreview: Record<CommandName, Preview> = {
 
     restore(canvas, upper, lower, { install, backups }) {
         const [newest] = backups;
-        if (!newest) {
-            canvas.paragraph(
-                canvas.panel(upper, 'Restore'),
-                'ABR looks for backups in the backups folder next to appwrite. Copy one there first.',
-                { color: 'soft' },
-            );
-            canvas.panel(lower, '');
-            return;
-        }
-        const { createdAt, details, size, encrypted } = newest;
-        const map = canvas.panel(upper, 'The newest backup', {
-            right: createdAt ? formatShortTime(createdAt).trim() : undefined,
-        });
-        if (details) {
-            drawContents(canvas, map, new Map(Object.entries(details.volumes)));
-        } else {
-            canvas.paragraph(
-                map,
-                encrypted
-                    ? `${formatSize(size)}. What’s in it shows after the passphrase.`
-                    : `${formatSize(size)}. What’s in it shows after a check.`,
-                { color: 'soft' },
-            );
-        }
-        drawFacts(canvas, canvas.panel(lower, 'This restore'), [
-            ...(install && createdAt
-                ? [
-                      {
-                          label: 'You lose',
-                          value: `${timeSince(createdAt)} of changes`,
-                          color: 'warn' as const,
-                      },
-                  ]
-                : []),
-            {
-                label: 'Downtime',
-                value: 'until it’s done',
-            },
-            ...(encrypted
-                ? [{ label: 'Asks for', value: 'the backup’s passphrase' }]
-                : []),
-            {
-                label: 'First',
-                value: 'you choose a backup, ABR checks it and asks again',
-            },
-        ]);
+        const rect = { ...upper, height: upper.height + lower.height };
+        if (newest) return drawFile(canvas, rect, newest, 'restore', install);
+        canvas.paragraph(
+            canvas.panel(rect, 'Restore'),
+            'ABR looks for backups in the backups folder next to appwrite. Copy one there first.',
+            { color: 'soft' },
+        );
     },
 
     share(canvas, upper, lower, { backups }) {
-        const encrypted = shareable(backups);
-        const list = canvas.panel(upper, 'Encrypted backups', {
-            right: String(encrypted.length),
-        });
-        if (encrypted.length) drawBackups(canvas, list, encrypted);
-        else {
-            canvas.paragraph(
-                list,
-                'Only encrypted backups can be shared, as the link goes through Cloudflare. Make one first.',
-                { color: 'warn' },
-            );
-        }
-        drawFacts(canvas, canvas.panel(lower, 'This link'), [
-            {
-                label: 'Open for',
-                value: '15 minutes',
-            },
-            {
-                label: 'They need',
-                value: 'link, password and the backup’s passphrase',
-            },
-            {
-                label: 'Through',
-                value: 'Cloudflare, opens no port',
-            },
-        ]);
+        const [newest] = shareable(backups);
+        const rect = { ...upper, height: upper.height + lower.height };
+        if (newest) return drawFile(canvas, rect, newest, 'share', null);
+        canvas.paragraph(
+            canvas.panel(rect, 'Share'),
+            'Only encrypted backups can be shared, as the link goes through Cloudflare. Make one first.',
+            { color: 'warn' },
+        );
     },
 };

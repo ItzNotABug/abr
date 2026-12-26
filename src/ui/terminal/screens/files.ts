@@ -66,7 +66,8 @@ export function filesScreen(
     };
 }
 
-function drawFile(
+/** What's in a backup, & what restoring or sharing it means. */
+export function drawFile(
     canvas: Canvas,
     rect: Rect,
     file: BackupFile,

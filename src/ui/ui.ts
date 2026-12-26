@@ -21,12 +21,19 @@ export interface BackupChoice {
     encrypt: boolean;
 }
 
+/** A labelled line, as many screens show them. */
+export interface Fact {
+    label: string;
+    value: string;
+    color?: 'text' | 'soft' | 'warn' | 'good';
+}
+
 /** How something ended well. */
 export interface Report {
     title: string;
     /** Whether it didn't fully work, for the exit code. */
     failed?: boolean;
-    facts: [label: string, value: string][];
+    facts: Fact[];
     /** What to know or do now. */
     notes: string[];
     /** A command to go on with, and what it's for. */

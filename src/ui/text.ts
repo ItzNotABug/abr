@@ -10,14 +10,7 @@ import { lacksFiles } from '../archive/backups';
 import { engines } from '../databases';
 import { plural, timeSince } from '../format';
 import type { RestorePlan } from '../restore/plan';
-import type { CommandName } from './ui';
-
-/** A labelled line, as many screens show them. */
-export interface Fact {
-    label: string;
-    value: string;
-    color?: 'text' | 'soft' | 'warn' | 'good';
-}
+import type { CommandName, Fact } from './ui';
 
 /** This server's name, up to the first dot. */
 export const serverName = os.hostname().split('.')[0] || 'localhost';
@@ -45,51 +38,48 @@ export function lostChanges({ file, volumes }: RestorePlan): string | null {
     return file.createdAt && volumes.length ? timeSince(file.createdAt) : null;
 }
 
-/** What a restore leaves here, as labelled lines. */
+/** What a restore leaves here. */
 export function keptFacts({
     hasFolder,
     keptFiles,
     keepsBuilds,
     folder,
-}: RestorePlan): [label: string, value: string][] {
+}: RestorePlan): Fact[] {
+    const kept: string[] = [];
+    if (hasFolder) kept.push('The appwrite folder, renamed to appwrite-old-…');
     const files = [...keptFiles, ...folder.moved];
-    const kept = [
-        ...(hasFolder
-            ? ['The appwrite folder, renamed to appwrite-old-…']
-            : []),
-        ...(files.length
-            ? [`${files.join(', ')}, as the backup has none`]
-            : []),
-        ...(keepsBuilds
-            ? [
-                  `The volume ${buildsVolume} with compiled functions and sites, as the backup has none`,
-              ]
-            : []),
-    ];
-    return kept.map((value, i) => [i ? '' : 'Kept', value]);
+    if (files.length) {
+        kept.push(`${files.join(', ')}, as the backup has none`);
+    }
+    if (keepsBuilds) {
+        kept.push(
+            `The volume ${buildsVolume} with compiled functions and sites, as the backup has none`,
+        );
+    }
+    return kept.map((value, i) => ({ label: i ? '' : 'Kept', value }));
 }
 
 /** Files that an old backup may lack and that aren't here either. */
-export function missingFacts({
+export function missingNotes({
     file,
     contents,
     keptFiles,
     keepsBuilds,
 }: RestorePlan): string[] {
     if (!lacksFiles(file)) return [];
+    const notes: string[] = [];
     const files = [...contents.files, ...keptFiles];
-    return [
-        ...(files.some((name) => name.includes('compose.override.'))
-            ? []
-            : [
-                  'This old backup holds no docker-compose.override.yml. If its server had one, put it into the appwrite folder.',
-              ]),
-        ...(hasBuilds(contents.volumes) || keepsBuilds
-            ? []
-            : [
-                  'This old backup holds no compiled functions and sites. Deploy them again after the restore.',
-              ]),
-    ];
+    if (!files.some((name) => name.includes('compose.override.'))) {
+        notes.push(
+            'This old backup holds no docker-compose.override.yml. If its server had one, put it into the appwrite folder.',
+        );
+    }
+    if (!hasBuilds(contents.volumes) && !keepsBuilds) {
+        notes.push(
+            'This old backup holds no compiled functions and sites. Deploy them again after the restore.',
+        );
+    }
+    return notes;
 }
 
 /** Names the Appwrite that's replaced, as a server can have more than one. */

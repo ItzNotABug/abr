@@ -1,7 +1,8 @@
 import type { Setup } from '../../../appwrite/install';
 import type { BackupFile } from '../../../archive/backups';
 import { ago, formatShortTime, formatSize, timeSince } from '../../../format';
-import { volumeLabel, type Fact } from '../../text';
+import { volumeLabel } from '../../text';
+import type { Fact } from '../../ui';
 import { below, wrap, type Canvas, type Rect } from '../canvas';
 import { drawFacts, drawNote } from './facts';
 import { drawContents } from './volumes';

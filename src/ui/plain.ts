@@ -8,6 +8,7 @@ import type { Share } from '../share/share';
 import type {
     BackupChoice,
     CommandName,
+    Fact,
     PassphrasePurpose,
     Report,
     Ui,
@@ -137,11 +138,11 @@ export class PlainUi implements Ui {
         this.#finishStep();
         print(`\nShared until ${formatTime(new Date(file.deadline))}`);
         this.#facts([
-            ['File', `${file.name}, ${formatSize(file.size)}`],
-            ['Link', file.url],
-            ['User', shareUser],
-            ['Password', file.password],
-            ['curl', curlCommand(file)],
+            { label: 'File', value: `${file.name}, ${formatSize(file.size)}` },
+            { label: 'Link', value: file.url },
+            { label: 'User', value: shareUser },
+            { label: 'Password', value: file.password },
+            { label: 'curl', value: curlCommand(file) },
         ]);
         print('The link may take a minute to work. Press Ctrl+C to stop.');
     }
@@ -177,9 +178,9 @@ export class PlainUi implements Ui {
         this.#startedAt = 0;
     }
 
-    #facts(facts: [string, string][]): void {
-        const width = Math.max(...facts.map(([label]) => label.length));
-        for (const [label, value] of facts) {
+    #facts(facts: Fact[]): void {
+        const width = Math.max(...facts.map(({ label }) => label.length));
+        for (const { label, value } of facts) {
             print(`  ${label.padEnd(width)}  ${value}`);
         }
     }

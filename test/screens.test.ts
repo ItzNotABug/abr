@@ -223,7 +223,7 @@ const scenes: Record<string, (session: Session) => void> = {
         ask(
             ui.showReport({
                 title: 'Backup complete',
-                facts: [['File', newest.path]],
+                facts: [{ label: 'File', value: newest.path }],
                 notes: ['Not in the backup: a folder, another one.'],
                 command: { purpose: 'Copy it:', line: 'scp example .' },
                 saved: newest,

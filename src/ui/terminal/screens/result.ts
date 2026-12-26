@@ -42,11 +42,7 @@ export function reportScreen(
             let y = drawNote(canvas, body, failed ? '!' : '✓', title, {
                 bold: true,
             });
-            y = drawFacts(
-                canvas,
-                { ...below(body, y + 1), ...inside },
-                facts.map(([label, value]) => ({ label, value })),
-            );
+            y = drawFacts(canvas, { ...below(body, y + 1), ...inside }, facts);
             if (command) {
                 y = canvas.paragraph({ ...inside, y: y + 1 }, command.purpose, {
                     color: 'muted',

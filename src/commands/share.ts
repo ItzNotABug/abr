@@ -46,8 +46,11 @@ export async function share(
                 ? 'The link expired'
                 : 'The link is switched off',
         facts: [
-            ['File', backup.name],
-            ['Downloads', plural(finished.length, 'finished download')],
+            { label: 'File', value: backup.name },
+            {
+                label: 'Downloads',
+                value: plural(finished.length, 'finished download'),
+            },
         ],
         notes: [],
     };

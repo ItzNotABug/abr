@@ -1,5 +1,10 @@
+import * as os from 'node:os';
 import { readInstall, type Install } from '../appwrite/install';
-import { deleteOldScheduled, listPartials } from '../archive/backups';
+import {
+    deleteOldScheduled,
+    listPartials,
+    type BackupFile,
+} from '../archive/backups';
 import type { BackupType } from '../archive/details';
 import { createBackup, type BackupResult } from '../backup/backup';
 import { checkSpace } from '../backup/space';
@@ -10,9 +15,9 @@ import { Cancelled, describe } from '../errors';
 import { formatDuration, formatSize } from '../format';
 import { readOverview, startMeasuring, type Overview } from '../overview';
 import { passphraseVariable } from '../passphrase';
+import { quote } from '../shell';
 import type { BackupChoice, Report, Ui } from '../ui/ui';
 import type { Context } from './context';
-import { copyCommand } from './copy';
 
 export interface BackupCommand {
     type?: BackupType;
@@ -78,7 +83,8 @@ export async function backup(
     // only once the new one is complete, even if the disk has no room for both.
     if (options.keep && !done.failed) {
         const old = deleteOld(options.keep, result, ui);
-        if (old.length) done.facts.push(['Deleted', old.join(', ')]);
+        if (old.length)
+            done.facts.push({ label: 'Deleted', value: old.join(', ') });
     }
     return done;
 }
@@ -115,6 +121,15 @@ function report(
     { notCovered }: Install,
     took: number,
 ): Report {
+    const notes: string[] = [];
+    if (!isUp) {
+        notes.push(
+            'Look at "docker compose logs appwrite" in the appwrite folder.',
+        );
+    }
+    if (notCovered.length) {
+        notes.push(`Not in the backup: ${notCovered.join('; ')}.`);
+    }
     return {
         title: !isUp
             ? 'Backup complete, but Appwrite doesn’t answer yet'
@@ -125,24 +140,32 @@ function report(
                 : 'Backup complete, Appwrite was never off',
         failed: !isUp,
         facts: [
-            ['File', file.path],
-            [
-                'Size',
-                `${formatSize(file.size)}, ${file.encrypted ? 'encrypted' : 'not encrypted'}`,
-            ],
-            ['Took', formatDuration(took)],
+            { label: 'File', value: file.path },
+            {
+                label: 'Size',
+                value: `${formatSize(file.size)}, ${file.encrypted ? 'encrypted' : 'not encrypted'}`,
+            },
+            { label: 'Took', value: formatDuration(took) },
         ],
-        notes: [
-            ...(isUp
-                ? []
-                : [
-                      'Look at "docker compose logs appwrite" in the appwrite folder.',
-                  ]),
-            ...(notCovered.length
-                ? [`Not in the backup: ${notCovered.join('; ')}.`]
-                : []),
-        ],
+        notes,
         command: copyCommand(file),
         saved: file,
+    };
+}
+
+/** Addresses that only work inside of a network. A server behind NAT knows itself by one of these. */
+const privateAddress =
+    /^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|f[cd]|fe80|::1)/i;
+
+/** The command that copies a backup to the user's computer. Only over SSH, which tells the server's address. */
+function copyCommand({ path }: BackupFile): Report['command'] {
+    // the client's address and port, then the server's.
+    const [, , host, port] = process.env.SSH_CONNECTION?.split(' ') ?? [];
+    if (!host || privateAddress.test(host)) return undefined;
+    const user = os.userInfo().username;
+    const address = host.includes(':') ? `[${host}]` : host;
+    return {
+        purpose: 'Keep a copy somewhere else. Run this on your computer:',
+        line: `scp ${port === '22' ? '' : `-P ${port} `}${user}@${address}:${quote(path)} .`,
     };
 }

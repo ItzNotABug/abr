@@ -16,8 +16,8 @@ import {
     until,
 } from '../../../format';
 import type { Overview } from '../../../overview';
-import { serverName, type Fact } from '../../text';
-import type { CommandName } from '../../ui';
+import { serverName } from '../../text';
+import type { CommandName, Fact } from '../../ui';
 import { columns, textWidth, type Canvas, type Rect } from '../canvas';
 import { Choice } from '../choice';
 import {
@@ -377,27 +377,19 @@ const drawPreview: Record<CommandName, Preview> = {
                     ? `about ${formatSize(size)}${isSmall ? '' : ', like the last one'}`
                     : 'known afterwards',
             },
-            ...(estimate
-                ? [
-                      {
-                          label: 'Time',
-                          value: `about ${formatDuration(estimate.duration)}`,
-                      },
-                  ]
-                : []),
-            {
-                label: 'Downtime',
-                value: isSmall ? 'none' : 'none, unless you want it',
-            },
-            ...(isSmall
-                ? []
-                : [
-                      {
-                          label: 'Left out',
-                          value: 'caches and ClickHouse’s own logs',
-                      },
-                  ]),
         ];
+        if (estimate) {
+            const value = `about ${formatDuration(estimate.duration)}`;
+            facts.push({ label: 'Time', value });
+        }
+        facts.push({
+            label: 'Downtime',
+            value: isSmall ? 'none' : 'none, unless you want it',
+        });
+        if (!isSmall) {
+            const value = 'caches and ClickHouse’s own logs';
+            facts.push({ label: 'Left out', value });
+        }
         const row = drawFacts(canvas, inner, facts);
         if (!usage) return;
         const shortage = checkSpace(usage, databases, 'hot');

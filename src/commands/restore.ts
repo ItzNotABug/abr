@@ -12,8 +12,8 @@ import { removeNewFolder } from '../restore/folder';
 import { checkBackup, planRestore, type RestorePlan } from '../restore/plan';
 import { restoreBackup, type RestoreResult } from '../restore/restore';
 import { readServer } from '../restore/server';
-import { missingFacts } from '../ui/text';
-import type { Report } from '../ui/ui';
+import { missingNotes } from '../ui/text';
+import type { Fact, Report } from '../ui/ui';
 import { backup } from './backup';
 import type { Context } from './context';
 import { pickBackup } from './pick';
@@ -71,38 +71,40 @@ function report(
     { oldFolder, downtime, isUp }: RestoreResult,
 ): Report {
     const { file, keptFiles, folder } = plan;
+    const facts: Fact[] = [
+        { label: 'Backup', value: describeAge(file) },
+        { label: 'Appwrite', value: `was off for ${formatDuration(downtime)}` },
+    ];
+    if (oldFolder) facts.push({ label: 'Old folder', value: oldFolder });
+
+    const notes: string[] = [];
+    if (!isUp) {
+        notes.push(
+            'Look at "docker compose logs appwrite" in the appwrite folder.',
+        );
+    }
     const kept = [...keptFiles, ...folder.moved];
+    if (kept.length) {
+        notes.push(
+            `The backup didn’t have ${kept.join(', ')}, so ABR kept this server’s.`,
+        );
+    }
+    if (folder.formerDir) {
+        notes.push(
+            `The backup’s Compose files named ${folder.formerDir}, now they name ${appwriteDir()}.`,
+        );
+    }
+    notes.push(
+        ...missingNotes(plan),
+        'On a new domain? Change it in appwrite/.env, then run "docker compose up -d" there.',
+    );
     return {
         title: isUp
             ? 'Restore complete, Appwrite is running'
             : 'Everything is restored, but Appwrite doesn’t answer yet',
         failed: !isUp,
-        facts: [
-            ['Backup', describeAge(file)],
-            ['Appwrite', `was off for ${formatDuration(downtime)}`],
-            ...(oldFolder
-                ? ([['Old folder', oldFolder]] satisfies Report['facts'])
-                : []),
-        ],
-        notes: [
-            ...(isUp
-                ? []
-                : [
-                      'Look at "docker compose logs appwrite" in the appwrite folder.',
-                  ]),
-            ...(kept.length
-                ? [
-                      `The backup didn’t have ${kept.join(', ')}, so ABR kept this server’s.`,
-                  ]
-                : []),
-            ...(folder.formerDir
-                ? [
-                      `The backup’s Compose files named ${folder.formerDir}, now they name ${appwriteDir()}.`,
-                  ]
-                : []),
-            ...missingFacts(plan),
-            'On a new domain? Change it in appwrite/.env, then run "docker compose up -d" there.',
-        ],
+        facts,
+        notes,
     };
 }
 

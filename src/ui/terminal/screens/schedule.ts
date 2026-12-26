@@ -43,7 +43,9 @@ export function scheduleScreen(
             const at = backupTypes.indexOf(plan.type) + step;
             plan.type = backupTypes.at(at % backupTypes.length) ?? 'hot';
         }
-
+        showValues();
+    };
+    const showValues = () => {
         time.value = plan.daily;
         type.value = plan.type;
         type.detail = typeTexts[plan.type].downtime;
@@ -54,8 +56,7 @@ export function scheduleScreen(
         if (!plan.encrypt) encrypted.detail = 'Anyone with a file can read it';
         kept.value = String(plan.keep);
     };
-    // changes nothing, but shows the values.
-    change(0);
+    showValues();
 
     return {
         title: tasks.schedule,

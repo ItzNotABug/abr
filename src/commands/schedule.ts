@@ -79,10 +79,16 @@ export async function schedule(
     return {
         title: `The daily backup is on, the next one runs ${until(runTimes(plan.daily).next)}`,
         facts: [
-            ['Time', `${plan.daily}, ${timeZone}`],
-            ['Type', `${plan.type}, ${plan.encrypt ? '' : 'not '}encrypted`],
-            ['Kept', `${plan.keep}, older scheduled ones get deleted`],
-            ['Log', logFile],
+            { label: 'Time', value: `${plan.daily}, ${timeZone}` },
+            {
+                label: 'Type',
+                value: `${plan.type}, ${plan.encrypt ? '' : 'not '}encrypted`,
+            },
+            {
+                label: 'Kept',
+                value: `${plan.keep}, older scheduled ones get deleted`,
+            },
+            { label: 'Log', value: logFile },
         ],
         notes: [
             plan.encrypt

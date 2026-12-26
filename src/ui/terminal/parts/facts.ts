@@ -1,4 +1,4 @@
-import type { Fact } from '../../text';
+import type { Fact } from '../../ui';
 import {
     below,
     wrap,

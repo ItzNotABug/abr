@@ -5,12 +5,12 @@ import {
     describeTarget,
     keptFacts,
     lostChanges,
-    missingFacts,
+    missingNotes,
     serverName,
     tasks,
     volumeLabel,
-    type Fact,
 } from '../../text';
+import type { Fact } from '../../ui';
 import { below, clamp, textWidth, type Canvas, type Rect } from '../canvas';
 import { Choice } from '../choice';
 import { countRows, drawFacts } from '../parts/facts';
@@ -299,8 +299,8 @@ function listFacts(plan: RestorePlan, saved: BackupFile | null): Fact[] {
         facts.unshift({ label: 'Saved', value, color: 'good' });
     }
     if (problem) warn('Problem', problem);
-    for (const missing of missingFacts(plan)) warn('Missing', missing);
-    for (const [label, value] of keptFacts(plan)) facts.push({ label, value });
+    for (const missing of missingNotes(plan)) warn('Missing', missing);
+    facts.push(...keptFacts(plan));
     if (folder.images.length) {
         facts.push({
             label: 'Downloads',

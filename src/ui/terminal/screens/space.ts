@@ -5,7 +5,7 @@ import { tasks } from '../../text';
 import { below } from '../canvas';
 import { Choice } from '../choice';
 import { drawBackups, drawFacts, drawOptions } from '../panels';
-import { drawBeside, type Screen, type Status } from '../window';
+import { drawBeside, type Screen } from '../window';
 
 const stop = { label: 'Stop', detail: 'Free some space first.' };
 const goOn = {
@@ -22,13 +22,11 @@ export function spaceScreen(
     { need, free }: Shortage,
     backups: BackupFile[],
     behind: Screen | null,
-    status: () => Status,
     onAnswer: (goesOn: boolean) => void,
 ): Screen {
     const choice = new Choice([stop, goOn]);
     return {
         title: tasks.backup,
-        status,
         draw(canvas, body) {
             const rect = drawBeside(canvas, body, behind);
             const isSmall = canvas.size === 'small';

@@ -13,7 +13,7 @@ import type { Overview } from '../../ui';
 import { below, clamp, columns, type Canvas, type Rect } from '../canvas';
 import { Choice } from '../choice';
 import { drawDisk, drawFacts, drawOptions, type Option } from '../panels';
-import type { Screen, Status } from '../window';
+import type { Screen } from '../window';
 import { drawBenefits } from './type';
 
 function typeOf({ type }: DailyBackup): BackupType {
@@ -24,7 +24,6 @@ function typeOf({ type }: DailyBackup): BackupType {
 export function scheduleScreen(
     wanted: DailyBackup,
     overview: Overview,
-    status: () => Status,
     onDone: (plan: DailyBackup | 'off') => void,
     onBack: () => void,
 ): Screen {
@@ -70,7 +69,6 @@ export function scheduleScreen(
 
     return {
         title: tasks.schedule,
-        status,
         draw(canvas, body) {
             const isSmall = canvas.size === 'small';
             const [left, right] = columns(canvas, body);

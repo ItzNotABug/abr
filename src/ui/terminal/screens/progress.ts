@@ -5,14 +5,13 @@ import type { Job, Step } from '../job';
 import { drawLastLog, drawWholeLog } from '../log';
 import { drawMovingMap } from '../map';
 import { drawNote } from '../panels';
-import type { Screen, Status } from '../window';
+import type { Screen } from '../window';
 
 /** A command at work: how far the whole job is, what's done of each volume & what happened so far. */
-export function progressScreen(job: Job, status: () => Status): Screen {
+export function progressScreen(job: Job): Screen {
     let isLogOpen = false;
     return {
         title: tasks[job.command],
-        status,
         draw(canvas, body) {
             job.tick();
             if (isLogOpen) return drawWholeLog(canvas, body, job.log);

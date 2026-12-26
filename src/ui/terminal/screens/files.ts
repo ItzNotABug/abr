@@ -14,14 +14,13 @@ import {
     drawNote,
     type Fact,
 } from '../panels';
-import type { Screen, Status } from '../window';
+import type { Screen } from '../window';
 
 /** Which backup to restore or share, with a look at what's in it. */
 export function filesScreen(
     backups: BackupFile[],
     purpose: 'restore' | 'share',
     setup: Setup | null,
-    status: () => Status,
     onChoose: (file: BackupFile) => void,
     onBack: () => void,
 ): Screen {
@@ -29,7 +28,6 @@ export function filesScreen(
     const choice = new Choice(backups);
     return {
         title: tasks[purpose],
-        status,
         draw(canvas, body) {
             const [left, right] = columns(canvas, body);
             const list = canvas.panel(left, 'Which backup?', {

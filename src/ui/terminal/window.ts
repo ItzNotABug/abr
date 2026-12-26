@@ -29,7 +29,8 @@ export interface Status {
 export interface Screen {
     /** The task in the strip, up to the server's name. Without one, the screen draws the whole window but the keys. */
     title?: string;
-    status?(): Status;
+    /** Changes what the strip says, e.g. after an error. */
+    status?(usual: Status): Status;
     draw(canvas: Canvas, body: Rect): void;
     /** At most five. */
     hints(): Hint[];
@@ -55,6 +56,9 @@ export class Window {
 
     /** Works on every screen, also while a field is open. */
     onCtrlC = (): void => {};
+
+    /** What Appwrite is doing, the same words on every screen. */
+    status = (): Status => ({ mark: '', text: '', color: 'muted' });
 
     /** @param renderer for tests, everything else uses {@link open}. */
     constructor(private readonly renderer: CliRenderer) {
@@ -197,7 +201,8 @@ export class Window {
         }
 
         const { title, status } = this.#screen;
-        if (title) drawStrip(canvas, title, status?.());
+        const usual = this.status();
+        if (title) drawStrip(canvas, title, status?.(usual) ?? usual);
         const top = title ? 2 : 0;
         this.#screen.draw(canvas, {
             x: 1,
@@ -239,8 +244,8 @@ class Surface extends Renderable {
 }
 
 /** What's done on which server, & what Appwrite is doing. The usual accident is the wrong terminal tab. */
-function drawStrip(canvas: Canvas, title: string, status?: Status): void {
-    const isAlert = status?.alert ?? false;
+function drawStrip(canvas: Canvas, title: string, status: Status): void {
+    const isAlert = status.alert ?? false;
     const on: Color = isAlert ? 'warnArea' : 'raised';
     const color: Color = isAlert ? 'onWarn' : 'text';
     canvas.fillRow(0, on);
@@ -252,7 +257,7 @@ function drawStrip(canvas: Canvas, title: string, status?: Status): void {
     const end = canvas.width - 1;
     const name = canvas.text(6, 0, title, { on, color }) + 1;
     // the status matters more than the end of a long name.
-    const room = end - name - (status ? length(status.text) + 5 : 0);
+    const room = end - name - length(status.text) - 5;
     const x =
         canvas.text(name, 0, serverName, {
             on,
@@ -260,7 +265,6 @@ function drawStrip(canvas: Canvas, title: string, status?: Status): void {
             bold: true,
             max: Math.max(8, room),
         }) + 3;
-    if (!status) return;
     canvas.text(x, 0, status.mark, {
         on,
         color: isAlert ? 'onWarn' : status.color,

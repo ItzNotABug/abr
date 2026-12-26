@@ -7,7 +7,7 @@ import type { Job } from '../job';
 import { drawLastLog } from '../log';
 import { drawMovingMap } from '../map';
 import { drawBackups, drawFacts, drawNote } from '../panels';
-import type { Screen, Status } from '../window';
+import type { Screen } from '../window';
 import { drawWarnings } from './progress';
 
 const failures = {
@@ -19,7 +19,6 @@ const failures = {
 
 /** What a last screen needs besides what happened. */
 interface Ending {
-    status: () => Status;
     /** Newest first, from before the command. */
     backups: BackupFile[];
     onClose: () => void;
@@ -33,11 +32,10 @@ export function reportScreen(
     { title, facts, notes, command, saved, failed }: Report,
     job: Job,
     next: string,
-    { status, backups, onClose }: Ending,
+    { backups, onClose }: Ending,
 ): Screen {
     return {
         title: tasks[job.command],
-        status,
         draw(canvas, body) {
             const inside = { x: body.x + 2, width: body.width - 2 };
             let y = drawNote(canvas, body, failed ? '!' : '✓', title, {
@@ -117,7 +115,7 @@ export function errorScreen(
     error: unknown,
     job: Job | null,
     { next = 'quit', canRetry }: ErrorOptions,
-    { status, backups, onClose }: Ending,
+    { backups, onClose }: Ending,
     onRetry: () => void,
 ): Screen {
     const { message, nextStep } = describe(error);
@@ -127,15 +125,10 @@ export function errorScreen(
     const { hints, onKey } = closing(next, onClose);
     return {
         title: job ? tasks[job.command] : 'Error on',
-        status() {
-            const { text, ...rest } = status();
-            if (!failure) return { text, ...rest };
-            return {
-                ...rest,
-                mark: '×',
-                text: `${failure}. ${text}`,
-                color: 'warn',
-            };
+        status(usual) {
+            if (!failure) return usual;
+            const text = `${failure}. ${usual.text}`;
+            return { ...usual, mark: '×', text, color: 'warn' };
         },
         draw(canvas, body) {
             const title = failure

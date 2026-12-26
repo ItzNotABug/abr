@@ -8,7 +8,7 @@ import type { BackupChoice, Overview } from '../../ui';
 import { below, columns, type Canvas, type Rect } from '../canvas';
 import { Choice, hasItems } from '../choice';
 import { drawFacts, drawNote, drawOptions, type Option } from '../panels';
-import { drawKey, type Screen, type Status } from '../window';
+import { drawKey, type Screen } from '../window';
 
 interface TypeOption extends Option {
     type: BackupType;
@@ -18,7 +18,6 @@ interface TypeOption extends Option {
 export function typeScreen(
     known: Partial<BackupChoice>,
     overview: Overview,
-    status: () => Status,
     onChoose: (choice: BackupChoice) => void,
     onBack: () => void,
 ): Screen {
@@ -39,7 +38,6 @@ export function typeScreen(
 
     return {
         title: tasks.backup,
-        status,
         draw(canvas, body) {
             const isSmall = canvas.size === 'small';
             const [left, right] = columns(canvas, body);

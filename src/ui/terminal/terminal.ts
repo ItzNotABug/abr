@@ -51,6 +51,7 @@ export class TerminalUi implements Ui {
         private readonly interrupt: Interrupt,
     ) {
         window.onCtrlC = () => this.#pressCtrlC();
+        window.status = () => this.#status();
     }
 
     static async open(interrupt: Interrupt): Promise<TerminalUi> {
@@ -82,14 +83,7 @@ export class TerminalUi implements Ui {
         const create = (
             done: (choice: BackupChoice) => void,
             cancel: () => void,
-        ) =>
-            (this.#behind = typeScreen(
-                known,
-                overview,
-                this.#status,
-                done,
-                cancel,
-            ));
+        ) => (this.#behind = typeScreen(known, overview, done, cancel));
         if (type && encrypt !== undefined) {
             create(
                 () => {},
@@ -107,13 +101,7 @@ export class TerminalUi implements Ui {
         this.#overview = overview;
         return this.#ask(
             (done, cancel) =>
-                (this.#behind = scheduleScreen(
-                    wanted,
-                    overview,
-                    this.#status,
-                    done,
-                    cancel,
-                )),
+                (this.#behind = scheduleScreen(wanted, overview, done, cancel)),
         );
     }
 
@@ -122,14 +110,7 @@ export class TerminalUi implements Ui {
         problem?: string,
     ): Promise<string> {
         return this.#ask((done, cancel) =>
-            passphraseScreen(
-                purpose,
-                problem,
-                this.#behind,
-                this.#status,
-                done,
-                cancel,
-            ),
+            passphraseScreen(purpose, problem, this.#behind, done, cancel),
         );
     }
 
@@ -144,7 +125,6 @@ export class TerminalUi implements Ui {
                     backups,
                     purpose,
                     setup,
-                    this.#status,
                     done,
                     cancel,
                 )),
@@ -157,7 +137,6 @@ export class TerminalUi implements Ui {
                 shortage,
                 this.#overview?.backups ?? [],
                 this.#behind,
-                this.#status,
                 done,
             ),
         );
@@ -186,7 +165,7 @@ export class TerminalUi implements Ui {
                 : undefined;
         const job = new Job(command, expected ?? known, this.#job);
         this.#job = job;
-        this.window.show(progressScreen(job, this.#status));
+        this.window.show(progressScreen(job));
     }
 
     plan(steps: string[]): void {
@@ -194,7 +173,7 @@ export class TerminalUi implements Ui {
         if (!job) return;
         job.plan(steps);
         // a question may have taken its place.
-        this.window.show(progressScreen(job, this.#status));
+        this.window.show(progressScreen(job));
     }
 
     next(): void {
@@ -231,9 +210,7 @@ export class TerminalUi implements Ui {
     }
 
     showShare(share: Share): void {
-        this.window.show(
-            shareScreen(share, this.#status, (text) => this.window.copy(text)),
-        );
+        this.window.show(shareScreen(share, (text) => this.window.copy(text)));
     }
 
     downloadChanged(_download: Download): void {
@@ -279,7 +256,7 @@ export class TerminalUi implements Ui {
 
     #ending(onClose: () => void) {
         const backups = this.#overview?.backups ?? [];
-        return { status: this.#status, backups, onClose };
+        return { backups, onClose };
     }
 
     /** Shows a last screen until a key is pressed, or a signal says that nobody is there. */
@@ -321,7 +298,7 @@ export class TerminalUi implements Ui {
         if (!this.interrupt.isGuarded || !job) {
             return this.interrupt.trigger('SIGINT');
         }
-        const progress = progressScreen(job, this.#status);
+        const progress = progressScreen(job);
         this.window.show(
             stopScreen(job, progress, (stops) => {
                 this.window.show(progress);
@@ -341,7 +318,7 @@ export class TerminalUi implements Ui {
     }
 
     /** What Appwrite is doing, the same words on every screen. */
-    readonly #status = (): Status => {
+    #status(): Status {
         const job = this.#job;
         if (job && job.state !== 'running') return describeOff(job);
         const good = (text: string): Status => ({
@@ -367,7 +344,7 @@ export class TerminalUi implements Ui {
         return install
             ? good(`${name} is running`)
             : { mark: '●', text: 'Nothing is changed yet', color: 'muted' };
-    };
+    }
 }
 
 function describeOff({ state, stateSince, offSince }: Job): Status {

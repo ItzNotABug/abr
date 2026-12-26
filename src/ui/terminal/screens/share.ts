@@ -5,7 +5,7 @@ import type { Download } from '../../../share/server';
 import type { Share } from '../../../share/share';
 import { plural, tasks } from '../../text';
 import { below, wrap, type Canvas, type Rect } from '../canvas';
-import type { Hint, Screen, Status } from '../window';
+import type { Hint, Screen } from '../window';
 
 /** How long a pressed copy key answers in its own hint. */
 const answerTime = 2000;
@@ -16,7 +16,6 @@ const soon = 2 * 60 * 1000;
 /** The link with everything one needs to send it, & who downloads. */
 export function shareScreen(
     { file, downloads }: Share,
-    status: () => Status,
     copy: (text: string) => void,
 ): Screen {
     const link = linkTo(file, 'page');
@@ -36,7 +35,6 @@ export function shareScreen(
 
     return {
         title: tasks.share,
-        status,
         draw(canvas, body) {
             if (isCodeOpen) {
                 // alone, in the whole window but the keys.

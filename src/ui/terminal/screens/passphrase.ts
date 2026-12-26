@@ -3,7 +3,7 @@ import { tasks } from '../../text';
 import type { PassphrasePurpose } from '../../ui';
 import { below } from '../canvas';
 import { drawNote } from '../panels';
-import { drawBeside, type Screen, type Status } from '../window';
+import { drawBeside, type Screen } from '../window';
 
 const texts = {
     encrypt: {
@@ -32,7 +32,6 @@ export function passphraseScreen(
     purpose: PassphrasePurpose,
     problem: string | undefined,
     behind: Screen | null,
-    status: () => Status,
     onDone: (passphrase: string) => void,
     onBack: () => void,
 ): Screen {
@@ -60,7 +59,6 @@ export function passphraseScreen(
 
     return {
         title: task,
-        status,
         draw(canvas, body) {
             const rect = drawBeside(canvas, body, behind);
             const inner = canvas.panel(

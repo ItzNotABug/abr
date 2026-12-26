@@ -37,6 +37,7 @@ import { serverName, Window, type Screen, type Status } from './window';
 /** The full screen, for a person in a terminal. */
 export class TerminalUi implements Ui {
     /** Prints what stays in the terminal after the full screen is gone. */
+    readonly canAsk = true;
     readonly #afterwards = new PlainUi();
     #receipts: (() => void)[] = [];
     #overview: Overview | null = null;

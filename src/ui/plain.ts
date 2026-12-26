@@ -2,11 +2,9 @@ import { backupTypes } from '../backup/types';
 import type { Shortage } from '../docker/disk';
 import { describe, UsageError } from '../errors';
 import { formatDuration, formatSize, formatTime } from '../format';
-import type { RestorePlan } from '../restore/restore';
 import { curlCommand, linkTo, shareUser } from '../share/link';
 import type { Download } from '../share/server';
 import type { Share } from '../share/share';
-import { changeFacts, restoreFacts } from './text';
 import type {
     BackupChoice,
     CommandName,
@@ -17,6 +15,7 @@ import type {
 
 /** Lines of text for scripts, cron & pipes. Nobody can answer, so every question names the option that does. */
 export class PlainUi implements Ui {
+    readonly canAsk = false;
     #command: CommandName | null = null;
     #steps: string[] = [];
     #current = 0;
@@ -82,12 +81,9 @@ export class PlainUi implements Ui {
         );
     }
 
-    async confirmRestore(plan: RestorePlan): Promise<never> {
-        const facts = [...restoreFacts(plan), ...changeFacts(plan)];
-        this.#facts(facts.map(({ label, value }) => [label, value]));
-        throw new UsageError(
-            'Without a terminal, ABR can’t ask whether to replace Appwrite.',
-            'Add --yes if you want that.',
+    async confirmRestore(): Promise<never> {
+        throw new Error(
+            'Without a terminal, a restore needs --yes from the start.',
         );
     }
 

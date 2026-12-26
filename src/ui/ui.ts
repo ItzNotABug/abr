@@ -64,6 +64,8 @@ export interface ErrorOptions {
  * Questions fail with `Cancelled` if the person goes back, & with `UsageError` if nobody can answer.
  */
 export interface Ui extends Progress {
+    /** Whether a person can answer. */
+    readonly canAsk: boolean;
     /** Changes of the overview show up while the question is open. */
     chooseCommand(overview: Overview): Promise<CommandName>;
     /** @param known what the command line said already. */

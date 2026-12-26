@@ -7,7 +7,6 @@ import {
 } from '../appwrite/volumes';
 import { lacksFiles, type BackupFile } from '../archive/library';
 import { engines } from '../databases';
-import { formatSize } from '../format';
 import type { RestorePlan } from '../restore/restore';
 import type { CommandName } from './ui';
 
@@ -85,16 +84,6 @@ export function timeLeft(elapsed: number, share: number): string {
     return `About ${plural(Math.round(seconds / 60), 'minute')} left`;
 }
 
-/** What's deleted by a restore & not in the backup, so that nothing can bring it back. */
-function lostForGood({ contents, current }: RestorePlan): string[] {
-    return [...current.keys()]
-        .filter((name) => !contents.volumes.has(name))
-        .map(
-            (name) =>
-                `${volumeLabel(name)}, ${formatSize(current.get(name) ?? 0)}`,
-        );
-}
-
 /** The changes that a restore loses, `null` if there's nothing here or the backup's age isn't known. */
 export function lostChanges({ file, removal }: RestorePlan): string | null {
     return file.createdAt && removal.volumes.length
@@ -103,7 +92,7 @@ export function lostChanges({ file, removal }: RestorePlan): string | null {
 }
 
 /** What a restore leaves here, as labelled lines. */
-function keptFacts({
+export function keptFacts({
     removal,
     folder,
 }: RestorePlan): [label: string, value: string][] {
@@ -156,60 +145,6 @@ export function describeTarget({ removal }: RestorePlan): string {
             ? [plural(removal.containers.length, 'container')]
             : []),
     ].join(', ');
-}
-
-/** What to know before a restore, the most important first. */
-export function restoreFacts(plan: RestorePlan): Fact[] {
-    const { removal, folder } = plan;
-    const facts: Fact[] = [{ label: 'Replaces', value: describeTarget(plan) }];
-    const warn = (label: string, value: string) =>
-        facts.push({ label, value, color: 'warn' });
-    if (removal.problem) warn('Problem', removal.problem);
-    for (const missing of missingFacts(plan)) warn('Missing', missing);
-    for (const [label, value] of keptFacts(plan)) facts.push({ label, value });
-    if (folder.images.length) {
-        facts.push({
-            label: 'Downloads',
-            value: `${plural(folder.images.length, 'image')} first, Appwrite still runs meanwhile`,
-        });
-    }
-    facts.push({
-        label: 'Downtime',
-        value: 'Appwrite is off until the restore is done',
-    });
-    return facts;
-}
-
-/** What a restore takes away & brings back. The terminal has a table for it. */
-export function changeFacts(plan: RestorePlan): Fact[] {
-    const { contents, removal, current } = plan;
-    const changes = lostChanges(plan);
-    return [
-        ...(removal.volumes.length
-            ? [
-                  {
-                      label: 'Deleted',
-                      value: `This Appwrite with all its data, ${formatSize(Math.sumPrecise(current.values()))}`,
-                  },
-              ]
-            : []),
-        ...(changes
-            ? [
-                  {
-                      label: 'Lost',
-                      value: `Everything since the backup, ${changes}`,
-                  },
-              ]
-            : []),
-        ...lostForGood(plan).map((lost) => ({
-            label: '',
-            value: `${lost}, for good. The backup doesn’t have it`,
-        })),
-        {
-            label: 'Restored',
-            value: `${plural(contents.volumes.size, 'volume')} and ${plural(contents.files.length, 'file')}`,
-        },
-    ];
 }
 
 /** Whether encryption lets a backup leave this server. */

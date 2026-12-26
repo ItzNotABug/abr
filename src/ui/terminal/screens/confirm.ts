@@ -4,9 +4,10 @@ import type { RestorePlan } from '../../../restore/restore';
 import {
     ago,
     describeTarget,
+    keptFacts,
     lostChanges,
+    missingFacts,
     plural,
-    restoreFacts,
     tasks,
     volumeLabel,
     type Fact,
@@ -290,9 +291,28 @@ function drawTimeLine(
 
 /** What the table can't say. The first ones matter most, as a small window may not have room for all. */
 function listFacts(plan: RestorePlan, saved: BackupFile | null): Fact[] {
-    if (!saved?.createdAt) return restoreFacts(plan);
-    const value = `✓ This server, ${ago(saved.createdAt)}, ${formatSize(saved.size)}. You can come back to it`;
-    return [{ label: 'Saved', value, color: 'good' }, ...restoreFacts(plan)];
+    const { removal, folder } = plan;
+    const facts: Fact[] = [{ label: 'Replaces', value: describeTarget(plan) }];
+    const warn = (label: string, value: string) =>
+        facts.push({ label, value, color: 'warn' });
+    if (saved?.createdAt) {
+        const value = `✓ This server, ${ago(saved.createdAt)}, ${formatSize(saved.size)}. You can come back to it`;
+        facts.unshift({ label: 'Saved', value, color: 'good' });
+    }
+    if (removal.problem) warn('Problem', removal.problem);
+    for (const missing of missingFacts(plan)) warn('Missing', missing);
+    for (const [label, value] of keptFacts(plan)) facts.push({ label, value });
+    if (folder.images.length) {
+        facts.push({
+            label: 'Downloads',
+            value: `${plural(folder.images.length, 'image')} first, Appwrite still runs meanwhile`,
+        });
+    }
+    facts.push({
+        label: 'Downtime',
+        value: 'Appwrite is off until the restore is done',
+    });
+    return facts;
 }
 
 /** On an empty server nothing is lost, so it's only about the backup. */
@@ -311,7 +331,7 @@ function drawPutBack(canvas: Canvas, rect: Rect, plan: RestorePlan): number {
             value: `${version ? `Appwrite ${version}, ` : ''}${file.createdAt ? `${formatShortTime(file.createdAt).trim()}, ${ago(file.createdAt)}` : file.name}`,
         },
         { label: 'Goes to', value: describeTarget(plan) },
-        ...restoreFacts(plan).filter(({ label }) =>
+        ...listFacts(plan, null).filter(({ label }) =>
             ['Missing', 'Downloads'].includes(label),
         ),
     ]);

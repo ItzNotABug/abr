@@ -12,7 +12,7 @@ import {
 } from '../archive/library';
 import { requireDocker } from '../docker/docker';
 import { acquireLock } from '../docker/lock';
-import { AbrError, WrongPassphrase } from '../errors';
+import { AbrError, UsageError, WrongPassphrase } from '../errors';
 import { formatDuration, formatTime } from '../format';
 import { readCurrent } from '../restore/current';
 import { removeNewFolder } from '../restore/folder';
@@ -40,6 +40,12 @@ export async function restore(
     context: Context,
 ): Promise<Report> {
     const { ui, interrupt } = context;
+    if (!yes && !ui.canAsk) {
+        throw new UsageError(
+            'Without a terminal, ABR can’t ask whether to replace Appwrite.',
+            'Add --yes if you want that.',
+        );
+    }
     await requireDocker();
     await acquireLock();
     // refuses another folder's Appwrite before a long check. The plan looks again.

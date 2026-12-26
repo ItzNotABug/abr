@@ -1,12 +1,14 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { AbrError, DockerError, Interrupted } from '../errors';
 
 export interface DockerOptions {
     cwd?: string;
     /** Added to ABR's own environment. */
     env?: Record<string, string>;
-    /** Written to stdin, which is empty otherwise. */
-    input?: string;
+    /** Written to stdin, which is empty otherwise. It ends where an iterable fails. */
+    input?: string | AsyncIterable<string>;
     signal?: AbortSignal;
     /** For commands that take as long as they take, such as pulls & archives. Others are stopped after a minute. */
     untimed?: boolean;
@@ -79,8 +81,7 @@ export function docker(
         });
         child.stderr.setEncoding('utf8').on('data', notes.push);
         // docker may exit before it reads its input, the exit code tells why.
-        child.stdin.on('error', () => {});
-        child.stdin.end(input);
+        pipeline(Readable.from(input ?? ''), child.stdin).catch(() => {});
 
         const settle = () => {
             clearTimeout(timer);

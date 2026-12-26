@@ -15,7 +15,10 @@ import {
 import { partialPath } from './library';
 
 export interface ArchiveContents {
+    /** In the order of the archive. */
     volumes: string[];
+    /** What to wait for before a volume is read, if anything. */
+    ready: (volume: string) => Promise<void> | undefined;
     /** Copies to archive in place of a volume's live files, by volume. */
     snapshots: Map<string, Snapshot>;
     /** Files from the `appwrite` folder, relative to it. */
@@ -45,16 +48,18 @@ export async function writeArchive(
     signal: AbortSignal,
     onProgress: (bytes: number) => void,
 ): Promise<string[]> {
-    const { mounts, tarArgs } = layOut(contents);
+    const { mounts, tarArgs, names } = layOut(contents);
     const changed: string[] = [];
     const steps = [
-        `tar -c -C / --numeric-owner --checkpoint=${checkpoint} --checkpoint-action='echo=@%u' "\${@:3}"`,
+        'names',
+        `tar -c -C / --numeric-owner --checkpoint=${checkpoint} --checkpoint-action='echo=@%u' "\${@:3}" --verbatim-files-from -T -`,
         'zstd -q -T0',
         ...(passphrase
             ? [
-                  `${gpg} --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 --compress-algo none`,
+                  `${gpg} --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 --compress-algo none 3< <(printf '%s' "$pass")`,
               ]
             : []),
+        'dd of="/archive/$1" bs=4M iflag=fullblock $direct status=none',
     ];
 
     await temporary.run(
@@ -67,13 +72,16 @@ export async function writeArchive(
             command: [
                 'bash',
                 '-c',
-                `umask 077
-exec 3<&0
-${steps.join(' | ')} > "/archive/$1"
-codes=("\${PIPESTATUS[@]}")
-# tar's 1 is a file that changed while it was read, more is a failure.
-[ "\${codes[0]}" -le 1 ] || exit 1
-for code in "\${codes[@]:1}"; do [ "$code" -eq 0 ] || exit 1; done
+                `set -eo pipefail
+umask 077
+# the passphrase is the first line, then come the names for tar. An empty one ends them, without it ABR is gone.
+IFS= read -r pass
+names() { while IFS= read -r name; do [ -n "$name" ] || return 0; echo "$name"; done; return 1; }
+# whatever fails ends all of it, as tar may still wait for names. Its 1 is a file that changed while it was read.
+run() { "$@" || [ "$1 $?" = 'tar 1' ] || kill -KILL 0; }
+# past the server's memory: often faster on virtual servers, & other files stay in there. Not every disk can.
+direct=; dd if=/dev/zero of="/archive/$1" bs=4K count=1 oflag=direct status=none 2>/dev/null && direct=oflag=direct
+${steps.map((step) => `run ${step}`).join(' | ')}
 [ -z "$2" ] || chown "$2" "/archive/$1"`,
                 'bash',
                 path.basename(partialPath(file)),
@@ -83,7 +91,7 @@ for code in "\${codes[@]:1}"; do [ "$code" -eq 0 ] || exit 1; done
         },
         {
             signal,
-            input: passphrase ?? '',
+            input: names(passphrase ?? ''),
             onNote(line) {
                 const blocks = /^tar: @(\d+)$/.exec(line)?.[1];
                 if (blocks) onProgress(Number(blocks) * record);
@@ -100,14 +108,14 @@ for code in "\${codes[@]:1}"; do [ "$code" -eq 0 ] || exit 1; done
 }
 
 /** What to mount & what to tell tar, so that the archive has `backup/appwrite/<file>` & `backup/<volume>/…`. */
-function layOut({ volumes, snapshots, files, leftOut }: ArchiveContents) {
+function layOut(contents: ArchiveContents) {
+    const { volumes, ready, snapshots, files, leftOut } = contents;
     const mounts = files.map(
         (file) =>
             `${path.join(appwriteDir(), file)}:/backup/appwrite/${file}:ro`,
     );
     const renames: string[] = [];
-    // first, so they're found without reading the rest.
-    const sources = ['backup/appwrite'];
+    const sources = new Map<string, string>();
 
     for (const volume of volumes) {
         const { volume: source, folder } = snapshots.get(volume) ?? {
@@ -121,14 +129,24 @@ function layOut({ volumes, snapshots, files, leftOut }: ArchiveContents) {
             renames.push(
                 `--transform=flags=rSh;s,^${from}\\(/\\|$\\),backup/${volume}\\1,`,
             );
-            sources.push(from);
+            sources.set(volume, from);
         } else {
             mounts.push(`${source}:/backup/${volume}:ro`);
-            sources.push(`backup/${volume}`);
+            sources.set(volume, `backup/${volume}`);
         }
     }
     const excludes = leftOut.map((pattern) => `--exclude=backup/${pattern}`);
-    return { mounts, tarArgs: [...excludes, ...renames, '--', ...sources] };
+    /** What goes to stdin. */
+    async function* names(passphrase: string) {
+        // the files first, so they're found without reading the rest.
+        yield `${passphrase}\nbackup/appwrite\n`;
+        for (const [volume, source] of sources) {
+            await ready(volume);
+            yield `${source}\n`;
+        }
+        yield '\n';
+    }
+    return { mounts, tarArgs: [...excludes, ...renames], names };
 }
 
 /** Gives a complete archive its final name, once it's safely on the disk. */

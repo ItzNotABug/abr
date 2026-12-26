@@ -20,6 +20,7 @@ export class ClickHouse extends DatabaseEngine {
     readonly name = 'ClickHouse';
     readonly volume = volumeName('appwrite-clickhouse');
     readonly dataDir = '/var/lib/clickhouse';
+    readonly method = 'snapshot';
     // usage, logs & analytics.
     override readonly holdsProjects = false;
 

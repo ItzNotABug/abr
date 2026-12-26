@@ -2,6 +2,7 @@ import { version } from '../package.json';
 import { help, parseCommand, type Command } from './arguments';
 import { backup } from './commands/backup';
 import { restore } from './commands/restore';
+import { schedule } from './commands/schedule';
 import { share } from './commands/share';
 import { start } from './commands/start';
 import type { Context } from './commands/context';
@@ -53,6 +54,8 @@ function run(
             return start(context);
         case 'backup':
             return backup(command.options, context);
+        case 'schedule':
+            return schedule(command.options, context);
         case 'restore':
             return restore(command.options, context);
         case 'share':

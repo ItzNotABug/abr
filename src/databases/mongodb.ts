@@ -31,6 +31,7 @@ export class MongoDB extends DatabaseEngine {
     readonly volume = volumeName('appwrite-mongodb');
     readonly dataDir = '/data/db';
     override readonly dump = 'mongodb.dump';
+    readonly method = 'dump';
     override readonly oldDump = 'mongodb.archive.gz';
     // its data files are compressed too.
     override readonly dumpShare = 0.5;

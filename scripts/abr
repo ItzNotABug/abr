@@ -14,6 +14,11 @@ if [ "$(uname -s)" = Linux ] && [ ! -e "$glibc" ]; then
     exit 1
 fi
 
+# for the schedule: how it was called, which stays the same after an update.
+export ABR_PROGRAM="$0"
+# all times are the server's, as cron has them.
+unset TZ
+
 # npm puts it inside of this package or next to it.
 for folder in "$here/node_modules/@itznotabug" "$here/.."; do
     [ -x "$folder/$name/abr" ] && exec "$folder/$name/abr" "$@"

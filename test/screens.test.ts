@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { createTestRenderer } from '@opentui/core/testing';
 import type { Install } from '../src/appwrite/install';
 import type { BackupFile } from '../src/archive/library';
+import { suggested } from '../src/backup/schedule';
 import { engines } from '../src/databases';
 import { AbrError } from '../src/errors';
 import { Interrupt } from '../src/interrupt';
@@ -71,6 +72,14 @@ const overview: Overview = {
     stack: { running: ['appwrite'], notRunning: ['worker'], uptime: '2 days' },
     measure: { sizes: volumes, leftOut: [], docker: disk, folder: disk },
     backups,
+    schedule: {
+        daily: '03:00',
+        type: 'hot',
+        encrypt: true,
+        keep: 7,
+        folder: process.cwd(),
+        state: 'missing',
+    },
 };
 
 /** The worst case: everything that can be said is said. */
@@ -145,9 +154,11 @@ const scenes: Record<string, (session: Session) => void> = {
     'start on restore': ({ ui, keys }) => {
         ask(ui.chooseCommand(overview));
         keys.pressArrow('down');
+        keys.pressArrow('down');
     },
     'start on share': ({ ui, keys }) => {
         ask(ui.chooseCommand(overview));
+        keys.pressArrow('down');
         keys.pressArrow('down');
         keys.pressArrow('down');
     },
@@ -161,6 +172,25 @@ const scenes: Record<string, (session: Session) => void> = {
                 backups: [],
             }),
         ),
+    'start on the daily backup': ({ ui, keys }) => {
+        ask(ui.chooseCommand(overview));
+        keys.pressArrow('down');
+    },
+    schedule: ({ ui }) =>
+        ask(ui.chooseSchedule({ ...suggested, keep: 30 }, overview)),
+    'the first schedule': ({ ui }) =>
+        ask(
+            ui.chooseSchedule(suggested, {
+                ...overview,
+                measure: null,
+                backups: [],
+                schedule: null,
+            }),
+        ),
+    'passphrase of a schedule': ({ ui }) => {
+        ask(ui.chooseSchedule(suggested, overview));
+        ask(ui.askPassphrase('schedule', 'The two aren’t the same.'));
+    },
     type: ({ ui }) => ask(ui.chooseBackup({}, overview)),
     'type with folders that no backup has': ({ ui }) =>
         ask(
@@ -200,16 +230,16 @@ const scenes: Record<string, (session: Session) => void> = {
         ),
     progress: ({ ui }) => {
         ui.begin('backup');
-        ui.plan(['Dump MariaDB', 'Snapshot ClickHouse', 'Write the file']);
+        ui.plan(['Copy MariaDB', 'Snapshot ClickHouse', 'Write the file']);
         ui.next();
-        ui.volumes(volumes);
+        ui.volumes(volumes, new Set());
         ui.moved('appwrite_appwrite-mariadb', 2000 * MB);
         for (let i = 0; i < 9; i++)
             ui.warn('Something long happened. '.repeat(6));
     },
     report: ({ ui }) => {
         ui.begin('backup');
-        ui.volumes(volumes);
+        ui.volumes(volumes, new Set());
         ask(
             ui.showReport({
                 title: 'Backup complete',
@@ -240,7 +270,7 @@ describe.each(windows)('at %ix%i', (width, height) => {
     test('the question over a running restore keeps its frame', async () => {
         const { ui, interrupt, keys, frame } = await openUi(width, height);
         ui.begin('restore');
-        ui.volumes(volumes);
+        ui.volumes(volumes, new Set());
         void interrupt.guard(
             () => {},
             () => new Promise(() => {}),
@@ -331,7 +361,7 @@ test('100% only shows once Appwrite answers', async () => {
     ui.plan(['Restore', 'Start Appwrite']);
     ui.next();
     ui.appwrite('stopped');
-    ui.volumes(volumes);
+    ui.volumes(volumes, new Set());
     for (const [volume, size] of volumes) ui.moved(volume, size);
     expect(await frame()).toContain('99%');
     ui.next();
@@ -339,4 +369,44 @@ test('100% only shows once Appwrite answers', async () => {
     const text = await frame();
     expect(text).toContain('0:00  Data is back');
     expect(text).not.toContain('100%');
+});
+
+test('a dump shows how far it is, but no bytes', async () => {
+    const { ui, frame } = await openUi(100, 30);
+    const dump = 'appwrite_appwrite-postgresql';
+    const uploads = 'appwrite_appwrite-uploads';
+    ui.begin('backup');
+    ui.plan(['Dump PostgreSQL', 'Write the file']);
+    ui.next();
+    const all = new Map([
+        [dump, 7700 * MB],
+        [uploads, 900 * MB],
+    ]);
+    ui.volumes(all, new Set([dump]));
+    ui.moved(dump, 0.36 * 7700 * MB);
+    const during = await frame();
+    expect(during).toContain('36%');
+    // the size of a volume is right, but nothing was copied yet.
+    expect(during).not.toMatch(/B of|B\/s/);
+
+    ui.moved(dump, 7700 * MB);
+    ui.next();
+    ui.moved(uploads, 450 * MB);
+    const after = await frame();
+    expect(after).toMatch(/Saved PostgreSQL +│|Saved PostgreSQL *$/m);
+    // the total has no byte of the dump in it.
+    expect(after).toContain('450 MB of 900 MB');
+    expect(after).toContain('PostgreSQL ✓');
+    // the file has much less than that of it.
+    expect(after).not.toContain('7.5 GB');
+});
+
+test('a schedule that someone edited is on, but nobody knows when', async () => {
+    const { ui, keys, frame } = await openUi(140, 40);
+    const edited = { ...suggested, folder: '', state: 'edited' as const };
+    ask(ui.chooseCommand({ ...overview, schedule: edited }));
+    keys.pressArrow('down');
+    const text = await frame();
+    expect(text).toContain('! /etc/cron.d/abr was edited');
+    expect(text).not.toContain('the next in');
 });

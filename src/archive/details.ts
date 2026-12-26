@@ -13,6 +13,8 @@ export interface BackupDetails {
     downtime: number;
     /** How much was read while the file was written & how long that took, to estimate the next one. */
     writing: { bytes: number; duration: number };
+    /** Whether `--keep` made it, & may delete it one day. */
+    scheduled?: boolean;
 }
 
 /** @param file the backup's path. */

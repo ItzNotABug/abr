@@ -28,6 +28,7 @@ export class PostgreSQL extends DatabaseEngine {
     readonly volume = volumeName('appwrite-postgresql');
     readonly dataDir = '/var/lib/postgresql';
     override readonly dump = 'postgresql.dump';
+    readonly method = 'dump';
 
     /** Appwrite 1.9 mounts the volume next to the folder the image uses, so its data isn't in the volume. */
     override keepsDataInVolume({ mountPoint, env }: LiveDatabase): boolean {

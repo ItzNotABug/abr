@@ -21,6 +21,7 @@ export function plural(count: number, noun: string): string {
 /** What a command does to this server, before the server's name. */
 export const tasks: Record<CommandName, string> = {
     backup: 'Back up',
+    schedule: 'Daily backup of',
     restore: 'Restore on',
     share: 'Share from',
 };
@@ -41,6 +42,14 @@ export function ago(date: Date): string {
     const passed = Date.now() - date.getTime();
     return passed < minute ? 'just now' : `${inWords(passed)} ago`;
 }
+
+/** How long until then, in words, e.g. `in 3 hours`. */
+export function until(date: Date): string {
+    return `in ${inWords(Math.max(minute, date.getTime() - Date.now()))}`;
+}
+
+/** The server's, e.g. `Europe/Berlin`. */
+export const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
 
 /** How much time lies between a backup & now, e.g. `1 day 9 hours`. */
 export function timeSince(date: Date): string {

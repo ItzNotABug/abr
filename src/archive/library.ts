@@ -66,6 +66,25 @@ export function describeBackup(file: string): BackupFile {
     };
 }
 
+/** How ABR names a backup. Who renames one wants to keep it. */
+const ownName = /^backup-[\dT-]+\.tar\.zst(\.gpg)?$/;
+
+/**
+ * Deletes the oldest scheduled backups, so that `keep` are left with the one that was just made.
+ * Never one that a person made or renamed, or that has no readable details.
+ */
+export function deleteOldScheduled(keep: number, made: BackupFile): string[] {
+    const old = listBackups()
+        .filter(({ name, details }) => ownName.test(name) && details?.scheduled)
+        .filter(({ name }) => name !== made.name)
+        .slice(keep - 1);
+    for (const { path } of old) {
+        fs.rmSync(path);
+        fs.rmSync(`${path}.json`);
+    }
+    return old.map(({ name }) => name);
+}
+
 /** An unused path for a new backup. */
 export function newBackupPath(encrypted: boolean): string {
     const time = new Date().toISOString().slice(0, 19).replaceAll(':', '-');

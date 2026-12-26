@@ -1,6 +1,7 @@
 import type { Install, Setup } from '../appwrite/install';
 import type { StackState } from '../appwrite/stack';
 import type { BackupFile } from '../archive/library';
+import type { DailyBackup, Schedule } from '../backup/schedule';
 import type { BackupType } from '../backup/types';
 import type { Measure, Shortage } from '../docker/disk';
 import type { Progress } from '../progress';
@@ -9,7 +10,7 @@ import type { Download } from '../share/server';
 import type { Share } from '../share/share';
 
 /** What a person can do, as on the command line. */
-export type CommandName = 'backup' | 'restore' | 'share';
+export type CommandName = 'backup' | 'schedule' | 'restore' | 'share';
 
 /** This server, as screens show it. */
 export interface Overview {
@@ -22,7 +23,12 @@ export interface Overview {
     measure: Measure | null;
     /** Newest first. */
     backups: BackupFile[];
+    /** `null` if there's no daily backup. */
+    schedule: Schedule | null;
 }
+
+/** For one new backup, for every scheduled one, or to open one. */
+export type PassphrasePurpose = 'encrypt' | 'schedule' | 'open';
 
 /** How to make a backup. */
 export interface BackupChoice {
@@ -65,9 +71,17 @@ export interface Ui extends Progress {
         known: Partial<BackupChoice>,
         overview: Overview,
     ): Promise<BackupChoice>;
+    /**
+     * @param wanted what to start with.
+     * @returns `off` to end the daily backup that's there.
+     */
+    chooseSchedule(
+        wanted: DailyBackup,
+        overview: Overview,
+    ): Promise<DailyBackup | 'off'>;
     /** @param problem why the one before didn't work. */
     askPassphrase(
-        purpose: 'encrypt' | 'open',
+        purpose: PassphrasePurpose,
         problem?: string,
     ): Promise<string>;
     /** @param setup what's here now, `null` for nothing. */

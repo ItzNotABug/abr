@@ -5,7 +5,7 @@ import { backupTypes, type BackupType } from '../../../backup/types';
 import { formatDuration, formatSize } from '../../../format';
 import { tasks } from '../../text';
 import type { BackupChoice, Overview } from '../../ui';
-import { columns, type Canvas, type Rect } from '../canvas';
+import { below, columns, type Canvas, type Rect } from '../canvas';
 import { Choice, hasItems } from '../choice';
 import { drawFacts, drawNote, drawOptions, type Option } from '../panels';
 import { drawKey, type Screen, type Status } from '../window';
@@ -216,13 +216,17 @@ function drawThisBackup(
     );
 }
 
-function drawBenefits(canvas: Canvas, rect: Rect, type: BackupType): void {
+export function drawBenefits(
+    canvas: Canvas,
+    rect: Rect,
+    type: BackupType,
+): void {
     const inner = canvas.panel(rect, 'What you get');
     const gap = canvas.size === 'small' ? 0 : 1;
     let y = inner.y;
     for (const benefit of type.benefits) {
-        y = drawNote(canvas, { ...inner, y }, '✓', benefit);
+        y = drawNote(canvas, below(inner, y), '✓', benefit);
     }
-    y = drawNote(canvas, { ...inner, y: y + gap }, '!', type.caution);
-    canvas.paragraph({ ...inner, y: y + 1 }, type.advice, { color: 'muted' });
+    y = drawNote(canvas, below(inner, y + gap), '!', type.caution);
+    canvas.paragraph(below(inner, y + 1), type.advice, { color: 'muted' });
 }

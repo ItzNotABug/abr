@@ -80,18 +80,11 @@ export class TerminalUi implements Ui {
     ): Promise<BackupChoice> {
         this.#overview = overview;
         const { type, encrypt } = known;
-        const create = (
-            done: (choice: BackupChoice) => void,
-            cancel: () => void,
-        ) => (this.#behind = typeScreen(known, overview, done, cancel));
-        if (type && encrypt !== undefined) {
-            create(
-                () => {},
-                () => {},
-            );
-            return { type, encrypt };
-        }
-        return this.#ask(create);
+        if (type && encrypt !== undefined) return { type, encrypt };
+        return this.#ask(
+            (done, cancel) =>
+                (this.#behind = typeScreen(known, overview, done, cancel)),
+        );
     }
 
     chooseSchedule(

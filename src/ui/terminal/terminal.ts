@@ -58,8 +58,8 @@ export class TerminalUi implements Ui {
         return new TerminalUi(await Window.open(), interrupt);
     }
 
-    close(): void {
-        this.window.close();
+    async close(): Promise<void> {
+        await this.window.close();
         const prints = this.#printLater;
         this.#printLater = [];
         for (const print of prints) print();

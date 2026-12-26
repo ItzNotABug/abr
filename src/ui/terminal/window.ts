@@ -1,3 +1,4 @@
+import { setTimeout as wait } from 'node:timers/promises';
 import {
     createCliRenderer,
     decodePasteBytes,
@@ -139,11 +140,16 @@ export class Window {
         }
     }
 
-    close(): void {
+    /** Resolves once the terminal is back to normal. What's printed earlier vanishes with the full screen. */
+    async close(): Promise<void> {
         clearInterval(this.#timer);
-        if (this.isClosed) return;
-        this.setTitle('');
-        this.renderer.destroy();
+        if (!this.isClosed) {
+            this.setTitle('');
+            this.renderer.destroy();
+        }
+        // a dropped connection must not keep ABR from exiting.
+        const limit = wait(1000, null, { ref: false });
+        await Promise.race([this.renderer.closed, limit]).catch(() => {});
     }
 
     #press(key: KeyEvent): void {

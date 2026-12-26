@@ -28,7 +28,7 @@ async function main(args: string[]): Promise<number> {
         ui = await openUi(interrupt);
         // forced exits and crashes have to give the terminal back too.
         interrupt.onForce(() => ui.close());
-        process.on('uncaughtExceptionMonitor', () => ui.close());
+        process.on('uncaughtExceptionMonitor', () => void ui.close());
 
         const report = await run(command, { ui, interrupt });
         releaseLock();
@@ -41,7 +41,7 @@ async function main(args: string[]): Promise<number> {
         await ui.showError(error);
         return 1;
     } finally {
-        ui.close();
+        await ui.close();
     }
 }
 

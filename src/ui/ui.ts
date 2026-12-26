@@ -102,5 +102,5 @@ export interface Ui extends Progress {
     showReport(report: Report, next?: string): Promise<void>;
     showError(error: unknown, next?: string): Promise<void>;
     /** Gives the terminal back. Must work at any moment, also twice. */
-    close(): void;
+    close(): Promise<void>;
 }

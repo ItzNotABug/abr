@@ -167,7 +167,7 @@ export class PlainUi implements Ui {
         if (nextStep) console.error(nextStep);
     }
 
-    close(): void {}
+    async close(): Promise<void> {}
 
     /** Prints how long the last step took, unless it was quick. */
     #finishStep(): void {

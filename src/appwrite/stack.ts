@@ -1,21 +1,27 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { compose } from './compose';
 
-/** Stops or pauses the install's containers for a backup & brings back the ones that were running. */
+/** For people. Without names, Compose stops at the first container that isn't paused. */
+export const unpauseCommand =
+    'docker compose unpause $(docker compose ps --services --status paused)';
+
+/** Stops or pauses the install's containers for a backup and brings back the ones that were running. */
 export class Stack {
     #state: 'running' | 'paused' | 'stopped' = 'running';
     #services: string[] = [];
 
     /** How to bring Appwrite back by hand, `null` if there's nothing to bring back. */
-    get rescue(): string | null {
+    get recoveryCommand(): string | null {
         if (this.#state === 'running') return null;
         return this.#state === 'paused'
-            ? 'docker compose unpause'
+            ? unpauseCommand
             : 'docker compose up -d';
     }
 
+    /** Leaves Redis running, so that it can still save. Nothing changes its data while the others are paused. */
     async pause(): Promise<void> {
-        const services = await list('running');
+        const running = await list('running');
+        const services = running.filter((service) => service !== 'redis');
         if (services.length === 0) return;
         // marked first, a failed pause may have paused some of them.
         this.#state = 'paused';
@@ -79,18 +85,17 @@ export async function readStack(): Promise<StackState> {
     };
 }
 
-/** Starts Appwrite with its current Compose files. */
-export function start(): Promise<string> {
+export function startAppwrite(): Promise<string> {
     return compose(['up', '-d']);
 }
 
 /** How long Appwrite may take to start, slow disks need a while. */
-const startLimit = 3 * 60 * 1000;
+const apiTimeout = 3 * 60 * 1000;
 
 /** Waits until Appwrite's API answers, `false` if it doesn't within a few minutes. */
-export async function answers(signal: AbortSignal): Promise<boolean> {
-    const deadline = Date.now() + startLimit;
-    // like its own healthcheck. PHP for images without curl.
+export async function waitUntilUp(signal: AbortSignal): Promise<boolean> {
+    const deadline = Date.now() + apiTimeout;
+    // the same request as its own healthcheck, with PHP for images without curl.
     const script = `host="Host: \${_APP_DOMAIN:-localhost}"; url=http://localhost/v1/health/version
 curl -fsS -m 5 -o /dev/null -H "$host" $url || php -r 'exit(file_get_contents($argv[2], false, stream_context_create(["http" => ["header" => $argv[1], "timeout" => 5]])) === false ? 1 : 0);' "$host" $url`;
     while (Date.now() < deadline && !signal.aborted) {
@@ -113,6 +118,10 @@ curl -fsS -m 5 -o /dev/null -H "$host" $url || php -r 'exit(file_get_contents($a
 
 export function pausedServices(): Promise<string[]> {
     return list('paused');
+}
+
+export async function isRunning(service: string): Promise<boolean> {
+    return (await list('running')).includes(service);
 }
 
 async function list(...states: string[]): Promise<string[]> {

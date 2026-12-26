@@ -1,5 +1,6 @@
-import { wrap, type Canvas, type Rect } from './canvas';
-import type { LogEntry } from './job';
+import type { Job, LogEntry } from '../../job';
+import { below, wrap, type Canvas, type Rect } from '../canvas';
+import { drawNote } from './facts';
 
 /** The last lines in a panel. Warnings have their own place on the screen. */
 export function drawLastLog(
@@ -47,4 +48,19 @@ export function drawWholeLog(
             color: isWarning ? 'warn' : 'soft',
         });
     });
+}
+
+/** The newest warnings in full, above everything that moves. Returns the row after them. */
+export function drawWarnings(
+    canvas: Canvas,
+    rect: Rect,
+    { log }: Job,
+    most: number,
+): number {
+    const warnings = log.filter(({ isWarning }) => isWarning).slice(-most);
+    const y = warnings.reduce(
+        (row, { text }) => drawNote(canvas, below(rect, row), '!', text),
+        rect.y,
+    );
+    return y > rect.y && canvas.size !== 'small' ? y + 1 : y;
 }

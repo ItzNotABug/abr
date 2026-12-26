@@ -1,10 +1,9 @@
-import { buildsVolume, volumeName } from '../../appwrite/volumes';
-import { sum } from '../../backup/backup';
-import { engines } from '../../databases';
-import { formatSize } from '../../format';
-import { volumeLabel } from '../text';
-import { clamp, length, type Canvas, type Rect } from './canvas';
-import type { Color } from './theme';
+import { buildsVolume, volumeName } from '../../../appwrite/volumes';
+import { engines } from '../../../databases';
+import { formatSize } from '../../../format';
+import { volumeLabel } from '../../text';
+import { clamp, textWidth, type Canvas, type Rect } from '../canvas';
+import type { Color } from '../theme';
 
 /** A block of the map: one volume, or all the small ones together. */
 interface Block extends Rect {
@@ -16,12 +15,12 @@ interface Block extends Rect {
 const smallest = { width: 11, height: 4 };
 /** Enough for the longest names. */
 const comfortableWidth = 14;
-/** Columns & rows between blocks. */
+/** Columns and rows between blocks. */
 const gap = { column: 1, row: 1 };
 
 /**
  * Arranges volumes as blocks, as large as their share of the data. The same volumes always get the same places,
- * so a map looks the same before, during & after a job.
+ * so a map looks the same before, during and after a job.
  */
 function layOutMap(sizes: Map<string, number>, rect: Rect): Block[] {
     const sorted = [...sizes].sort(([, a], [, b]) => b - a);
@@ -49,25 +48,25 @@ function group(
         {
             volumes: rest.map(([volume]) => volume),
             label: own ? `${rest.length} more` : `${rest.length} volumes`,
-            size: sum(rest.map(([, size]) => size)),
+            size: Math.sumPrecise(rest.map(([, size]) => size)),
         },
     ];
 }
 
 function isReadable({ width, height, label }: Block): boolean {
     return (
-        width >= Math.max(smallest.width, length(label) + 4) &&
+        width >= Math.max(smallest.width, textWidth(label) + 4) &&
         height >= smallest.height
     );
 }
 
-/** Halves the blocks & the room between them, again & again. */
+/** Halves the blocks and the room between them, again and again. */
 function place(blocks: Omit<Block, keyof Rect>[], rect: Rect): Block[] {
     const [first] = blocks;
     if (!first) return [];
     if (blocks.length === 1) return [{ ...first, ...rect }];
 
-    const total = sum(blocks.map(({ size }) => size)) || 1;
+    const total = Math.sumPrecise(blocks.map(({ size }) => size)) || 1;
     let count = 0;
     let before = 0;
     do before += blocks[count++]?.size ?? 0;
@@ -148,7 +147,7 @@ export function drawMap(
     }
 }
 
-/** The same map during a job. Its labels have rows of their own, so that the pink never runs through text. */
+/** The same map during a job. Its labels have rows of their own, so that the bar never runs through text. */
 export function drawMovingMap(
     canvas: Canvas,
     rect: Rect,
@@ -158,7 +157,9 @@ export function drawMovingMap(
 ): void {
     for (const block of layOutMap(sizes, rect)) {
         const { x, y, width, height, label, size } = block;
-        const done = sum(block.volumes.map((volume) => moved.get(volume) ?? 0));
+        const done = Math.sumPrecise(
+            block.volumes.map((volume) => moved.get(volume) ?? 0),
+        );
         const isDone = done >= size;
         const isMoving = done > 0 && !isDone;
         const on: Color = isDone ? 'done' : 'raised';
@@ -181,7 +182,7 @@ export function drawMovingMap(
         canvas.text(
             x + 1,
             y + 1,
-            length(amount) <= width - 2 ? amount : formatSize(done),
+            textWidth(amount) <= width - 2 ? amount : formatSize(done),
             { on, color: isDone || isMoving ? 'text' : 'soft' },
         );
         if (!isMoving) continue;

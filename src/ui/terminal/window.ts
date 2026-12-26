@@ -1,3 +1,4 @@
+import { setTimeout as wait } from 'node:timers/promises';
 import {
     createCliRenderer,
     decodePasteBytes,
@@ -6,8 +7,9 @@ import {
     type KeyEvent,
     type OptimizedBuffer,
 } from '@opentui/core';
-import * as os from 'node:os';
-import { Canvas, columns, length, type Rect } from './canvas';
+import { serverName } from '../text';
+import { Canvas, textWidth, type Rect } from './canvas';
+import { drawKey } from './parts/key';
 import { createTheme, type Color, type Theme } from './theme';
 
 /** What a key does, e.g. `{ key: 'Enter', action: 'go' }`. */
@@ -25,11 +27,12 @@ export interface Status {
     alert?: boolean;
 }
 
-/** What the window shows. It's drawn again after each key & a few times a second. */
+/** What the window shows. It's drawn again after each key and a few times a second. */
 export interface Screen {
     /** The task in the strip, up to the server's name. Without one, the screen draws the whole window but the keys. */
     title?: string;
-    status?(): Status;
+    /** Changes what the strip says, e.g. after an error. */
+    status?(usual: Status): Status;
     draw(canvas: Canvas, body: Rect): void;
     /** At most five. */
     hints(): Hint[];
@@ -42,19 +45,17 @@ export interface Screen {
 
 const smallest = { width: 80, height: 24 };
 
-/** This server's name, up to the first dot. */
-export const serverName = os.hostname().split('.')[0] ?? '';
-
-/** The full screen: a strip on top, one {@link Screen} below it & the keys at the bottom. */
+/** The full screen: a strip on top, one {@link Screen} below it and the keys at the bottom. */
 export class Window {
     #screen: Screen | null = null;
-    #isHelpOpen = false;
-    readonly #extras = new Map<string, () => void>();
     #theme: Theme;
     readonly #timer: ReturnType<typeof setInterval>;
 
     /** Works on every screen, also while a field is open. */
     onCtrlC = (): void => {};
+
+    /** What Appwrite is doing, the same words on every screen. */
+    status = (): Status => ({ mark: '', text: '', color: 'muted' });
 
     /** @param renderer for tests, everything else uses {@link open}. */
     constructor(private readonly renderer: CliRenderer) {
@@ -79,11 +80,8 @@ export class Window {
             this.redraw();
         });
         renderer.on('resize', () => this.redraw());
-        // for clocks & progress.
-        this.#timer = setInterval(() => {
-            this.#sendExtras();
-            this.redraw();
-        }, 250);
+        // for times and progress, which change without a key.
+        this.#timer = setInterval(() => this.redraw(), 250);
     }
 
     static async open(): Promise<Window> {
@@ -91,7 +89,7 @@ export class Window {
             // ABR handles them, a backup has to clean up first.
             exitOnCtrlC: false,
             exitSignals: [],
-            // so that the terminal's own selection & copying keeps working.
+            // so that the terminal's own selection and copying keeps working.
             useMouse: false,
             // the fewer modes are switched on, the less a crash can leave behind.
             useKittyKeyboard: null,
@@ -110,7 +108,6 @@ export class Window {
 
     show(screen: Screen): void {
         this.#screen = screen;
-        this.#isHelpOpen = false;
         this.redraw();
     }
 
@@ -118,62 +115,50 @@ export class Window {
         if (!this.isClosed) this.renderer.requestRender();
     }
 
-    /** The name of the terminal's tab, people switch it while they wait. */
+    /** The name of the terminal's tab, which also shows while another tab is open. */
     setTitle(title: string): void {
-        this.#extras.set('title', () => this.renderer.setTerminalTitle(title));
+        this.#send(() => this.renderer.setTerminalTitle(title));
     }
 
-    /** Tells a person in another window, if the terminal can. */
+    /** Shows a notification outside of the terminal, if it can. */
     notify(message: string): void {
-        this.#extras.set('notification', () =>
-            this.renderer.triggerNotification(message, 'ABR'),
-        );
+        this.#send(() => this.renderer.triggerNotification(message, 'ABR'));
     }
 
-    /** Asks the terminal to copy. Many ignore it, & ABR can't tell. */
+    /** Asks the terminal to copy. Many ignore that, and ABR isn't told. */
     copy(text: string): void {
-        this.#extras.set('copy', () =>
-            this.renderer.copyToClipboardOSC52(text),
-        );
-        this.#sendExtras();
+        this.#send(() => this.renderer.copyToClipboardOSC52(text));
     }
 
-    /**
-     * Sends what isn't part of the picture. OpenTUI throws while a slow connection is behind,
-     * which must never reach a backup or restore: it's tried again with the next picture.
-     */
-    #sendExtras(): void {
-        for (const [name, send] of this.#extras) {
-            if (this.isClosed) return;
-            try {
-                send();
-                this.#extras.delete(name);
-            } catch {
-                return;
-            }
+    /** OpenTUI throws while a slow connection is behind, which must never reach a backup or restore. */
+    #send(send: () => void): void {
+        if (this.isClosed) return;
+        try {
+            send();
+        } catch {
+            // only the title, a notification or a copy is lost.
         }
     }
 
-    close(): void {
+    /** Resolves once the terminal is back to normal. What's printed earlier vanishes with the full screen. */
+    async close(): Promise<void> {
         clearInterval(this.#timer);
-        if (this.isClosed) return;
-        this.setTitle('');
-        this.#sendExtras();
-        this.renderer.destroy();
+        if (!this.isClosed) {
+            this.setTitle('');
+            this.renderer.destroy();
+        }
+        // a dropped connection must not keep ABR from exiting.
+        const limit = wait(1000, null, { ref: false });
+        await Promise.race([this.renderer.closed, limit]).catch(() => {});
     }
 
     #press(key: KeyEvent): void {
         const screen = this.#screen;
         if (!screen) return;
-        if (this.#isHelpOpen) {
-            this.#isHelpOpen = false;
-            return;
-        }
-        // keys that type something: no control characters & no Alt.
+        // keys that type something: no control characters and no Alt.
         const isText = !key.ctrl && !key.meta && isPrintable(key.sequence);
         if (isText && this.#type(key.sequence)) return;
-        if (key.sequence === '?') this.#isHelpOpen = true;
-        else screen.onKey?.(key);
+        screen.onKey?.(key);
     }
 
     /** Whether a field took the text. */
@@ -197,7 +182,8 @@ export class Window {
         }
 
         const { title, status } = this.#screen;
-        if (title) drawStrip(canvas, title, status?.());
+        const usual = this.status();
+        if (title) drawStrip(canvas, title, status?.(usual) ?? usual);
         const top = title ? 2 : 0;
         this.#screen.draw(canvas, {
             x: 1,
@@ -205,14 +191,11 @@ export class Window {
             width: width - 2,
             height: height - top - 2,
         });
-        if (this.#isHelpOpen) drawHelp(canvas, this.#screen.hints());
         this.#drawHints(canvas);
     }
 
     #drawHints(canvas: Canvas): void {
-        const hints = this.#isHelpOpen
-            ? [{ key: 'any key', action: 'back' }]
-            : (this.#screen?.hints() ?? []);
+        const hints = this.#screen?.hints() ?? [];
         let x = 1;
         for (const { key, action } of hints) {
             x = drawKey(canvas, x, canvas.height - 1, key);
@@ -224,7 +207,7 @@ export class Window {
     }
 }
 
-/** One element that covers the window & draws everything. */
+/** One element that covers the window and draws everything. */
 class Surface extends Renderable {
     constructor(
         renderer: CliRenderer,
@@ -238,9 +221,9 @@ class Surface extends Renderable {
     }
 }
 
-/** What's done on which server, & what Appwrite is doing. The usual accident is the wrong terminal tab. */
-function drawStrip(canvas: Canvas, title: string, status?: Status): void {
-    const isAlert = status?.alert ?? false;
+/** What's done on which server, as terminal tabs are easy to mix up, and what Appwrite is doing. */
+function drawStrip(canvas: Canvas, title: string, status: Status): void {
+    const isAlert = status.alert ?? false;
     const on: Color = isAlert ? 'warnArea' : 'raised';
     const color: Color = isAlert ? 'onWarn' : 'text';
     canvas.fillRow(0, on);
@@ -252,7 +235,7 @@ function drawStrip(canvas: Canvas, title: string, status?: Status): void {
     const end = canvas.width - 1;
     const name = canvas.text(6, 0, title, { on, color }) + 1;
     // the status matters more than the end of a long name.
-    const room = end - name - (status ? length(status.text) + 5 : 0);
+    const room = end - name - textWidth(status.text) - 5;
     const x =
         canvas.text(name, 0, serverName, {
             on,
@@ -260,72 +243,11 @@ function drawStrip(canvas: Canvas, title: string, status?: Status): void {
             bold: true,
             max: Math.max(8, room),
         }) + 3;
-    if (!status) return;
     canvas.text(x, 0, status.mark, {
         on,
         color: isAlert ? 'onWarn' : status.color,
     });
     canvas.text(x + 2, 0, status.text, { on, color, max: end - x - 2 });
-}
-
-/** The keys that work on this screen, also those without room at the bottom. */
-function drawHelp(canvas: Canvas, hints: Hint[]): void {
-    const keys = hints.flatMap((hint) =>
-        hint.key === '?'
-            ? []
-            : hint.key === '↑↓'
-              ? [
-                    { key: '↑↓ J K', action: 'choose' },
-                    { key: 'Home End', action: 'first and last' },
-                ]
-              : [hint],
-    );
-    if (!hints.some(({ key }) => key === 'Ctrl+C')) {
-        keys.push({ key: 'Ctrl+C', action: 'stop' });
-    }
-    const rect: Rect = {
-        x: Math.floor((canvas.width - 52) / 2),
-        y: Math.floor((canvas.height - keys.length - 4) / 2),
-        width: 52,
-        height: keys.length + 4,
-    };
-    canvas.fill(rect, 'base');
-    canvas.panel(rect, 'All keys');
-    keys.forEach(({ key, action }, i) => {
-        const y = rect.y + 2 + i;
-        drawKey(canvas, rect.x + 3, y, key);
-        canvas.text(rect.x + 15, y, action, { color: 'muted', max: 34 });
-    });
-}
-
-/** A key, the same everywhere. Returns the column after it. */
-export function drawKey(
-    canvas: Canvas,
-    x: number,
-    y: number,
-    key: string,
-): number {
-    return canvas.text(x, y, ` ${key} `, { on: 'raised' });
-}
-
-/**
- * Draws the question before on the left, as it was. Returns the room for the next one, on the right.
- * Without one before, that's the middle.
- */
-export function drawBeside(
-    canvas: Canvas,
-    body: Rect,
-    behind: Screen | null,
-): Rect {
-    if (!behind) {
-        const width = Math.min(body.width, 76);
-        const x = body.x + Math.floor((body.width - width) / 2);
-        return { ...body, x, width };
-    }
-    behind.draw(canvas, body);
-    const [, right] = columns(canvas, body);
-    canvas.fill(right, 'base');
-    return { ...right, width: Math.min(right.width, 76) };
 }
 
 function isPrintable(sequence: string): boolean {

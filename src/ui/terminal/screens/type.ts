@@ -1,35 +1,36 @@
-import { sum } from '../../../backup/backup';
+import { backupTypes, type BackupType } from '../../../archive/details';
 import { estimateBackup, type Estimate } from '../../../backup/estimate';
 import { checkSpace } from '../../../backup/space';
-import { backupTypes, type BackupType } from '../../../backup/types';
 import { formatDuration, formatSize } from '../../../format';
+import type { Overview } from '../../../overview';
 import { tasks } from '../../text';
-import type { BackupChoice, Overview } from '../../ui';
-import { below, columns, type Canvas, type Rect } from '../canvas';
-import { Choice, hasItems } from '../choice';
-import { drawFacts, drawNote, drawOptions, type Option } from '../panels';
-import { drawKey, type Screen, type Status } from '../window';
+import type { BackupChoice } from '../../ui';
+import { columns, type Canvas, type Rect } from '../canvas';
+import { Choice } from '../choice';
+import { drawFacts } from '../parts/facts';
+import { drawKey } from '../parts/key';
+import { drawOptions, type Option } from '../parts/options';
+import { drawBenefits, typeTexts } from '../parts/types';
+import type { Screen } from '../window';
 
 interface TypeOption extends Option {
     type: BackupType;
 }
 
-/** What may happen to Appwrite during the backup, & whether it's encrypted. */
+/** What may happen to Appwrite during the backup, and whether it's encrypted. */
 export function typeScreen(
     known: Partial<BackupChoice>,
     overview: Overview,
-    status: () => Status,
     onChoose: (choice: BackupChoice) => void,
     onBack: () => void,
 ): Screen {
     const options = backupTypes.map((type) => ({
         type,
-        label: type.name,
-        detail: type.downtime,
+        label: typeTexts[type].name,
+        detail: typeTexts[type].downtime,
         // what scripts call it.
-        id: type.id,
+        id: type,
     }));
-    if (!hasItems(options)) throw new Error('There are no backup types.');
     const choice = new Choice<TypeOption>(
         options,
         options.find(({ type }) => type === known.type),
@@ -39,7 +40,6 @@ export function typeScreen(
 
     return {
         title: tasks.backup,
-        status,
         draw(canvas, body) {
             const isSmall = canvas.size === 'small';
             const [left, right] = columns(canvas, body);
@@ -91,17 +91,17 @@ export function typeScreen(
     };
 }
 
-/** How long Appwrite would be off, all types on the same scale. */
+/** How long Appwrite would be off, with the same scale for all types. */
 function drawTimes(
     canvas: Canvas,
     rect: Rect,
-    { backups, measure }: Overview,
+    { backups, usage }: Overview,
     selected: BackupType,
 ): void {
     const inner = canvas.panel(rect, 'Appwrite during the backup', {
         right: canvas.size === 'small' ? undefined : 'estimated',
     });
-    const bytes = measure && sum(measure.sizes.values());
+    const bytes = usage && Math.sumPrecise(usage.sizes.values());
     const estimates = backupTypes.map((type) => ({
         type,
         estimate: estimateBackup(type, backups, bytes),
@@ -113,13 +113,13 @@ function drawTimes(
     let y = inner.y;
     for (const { type, estimate } of estimates) {
         const isSelected = type === selected;
-        canvas.text(inner.x, y, type.name, {
+        canvas.text(inner.x, y, typeTexts[type].name, {
             color: isSelected ? 'text' : 'muted',
             bold: isSelected,
         });
         const x = inner.x + 17;
         const width = inner.width - 17;
-        // a bit before & after it, so that the line shows when Appwrite is back.
+        // a bit before and after it, so that the line shows when Appwrite is back.
         const off = estimate?.downtime
             ? Math.max(
                   1,
@@ -148,28 +148,26 @@ function drawTimes(
 }
 
 function describeTime(type: BackupType, estimate: Estimate | null): string {
-    if (type.interruption === 'none') return 'on all the time';
+    if (type === 'hot') return 'on all the time';
     if (!estimate) {
-        return type.interruption === 'pause'
-            ? 'waits until done'
-            : 'off until done';
+        return type === 'semi-hot' ? 'waits until done' : 'off until done';
     }
     const time = formatDuration(estimate.downtime);
-    return type.interruption === 'pause' ? `waits ${time}` : `off ${time}`;
+    return type === 'semi-hot' ? `waits ${time}` : `off ${time}`;
 }
 
 function drawThisBackup(
     canvas: Canvas,
     rect: Rect,
-    { install, backups, measure }: Overview,
+    { install, backups, usage }: Overview,
     { type, encrypt }: BackupChoice,
 ): void {
     const inner = canvas.panel(rect, 'This backup');
-    const bytes = measure && sum(measure.sizes.values());
+    const bytes = usage && Math.sumPrecise(usage.sizes.values());
     const estimate = estimateBackup(type, backups, bytes);
     const shortage =
-        install && measure && checkSpace(measure, install.databases, type);
-    const free = measure && formatSize(measure.folder.free);
+        install && usage && checkSpace(usage, install.databases, type);
+    const free = usage && formatSize(usage.folder.free);
     let row = drawFacts(canvas, inner, [
         {
             label: 'Size',
@@ -214,19 +212,4 @@ function drawThisBackup(
             : 'Anyone with the file can read your data and keys, and it can’t be shared.',
         { color: 'muted' },
     );
-}
-
-export function drawBenefits(
-    canvas: Canvas,
-    rect: Rect,
-    type: BackupType,
-): void {
-    const inner = canvas.panel(rect, 'What you get');
-    const gap = canvas.size === 'small' ? 0 : 1;
-    let y = inner.y;
-    for (const benefit of type.benefits) {
-        y = drawNote(canvas, below(inner, y), '✓', benefit);
-    }
-    y = drawNote(canvas, below(inner, y + gap), '!', type.caution);
-    canvas.paragraph(below(inner, y + 1), type.advice, { color: 'muted' });
 }

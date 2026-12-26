@@ -22,5 +22,5 @@ jobs:
       - name: Install Dependencies
         run: bun install --frozen-lockfile
 
-      - name: Check Format, Types & Tests
+      - name: Check Format, Types and Tests
         run: bun run check

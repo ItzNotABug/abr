@@ -1,4 +1,4 @@
-/** Something a person can act on: what went wrong & what to do next. */
+/** An error that the user can act on: what went wrong and what to do next. */
 export class AbrError extends Error {
     constructor(
         message: string,
@@ -10,7 +10,7 @@ export class AbrError extends Error {
     }
 }
 
-/** The command line asks for something ABR can't do, or leaves out what only a person could answer. */
+/** The command line asks for something ABR can't do, or leaves out what ABR can't ask without a terminal. */
 export class UsageError extends AbrError {}
 
 /** Docker refused or failed, `message` is in its own words. */
@@ -44,3 +44,6 @@ export function describe(error: unknown): {
     }
     return { message: error instanceof Error ? error.message : String(error) };
 }
+
+/** The user went back or declined. Nothing was changed. */
+export class Cancelled extends Error {}

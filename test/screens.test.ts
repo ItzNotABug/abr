@@ -1,19 +1,16 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, mock, test } from 'bun:test';
 import { createTestRenderer } from '@opentui/core/testing';
 import type { Install } from '../src/appwrite/install';
-import type { BackupFile } from '../src/archive/library';
+import type { BackupFile } from '../src/archive/backups';
 import { suggested } from '../src/backup/schedule';
 import { engines } from '../src/databases';
 import { AbrError } from '../src/errors';
 import { Interrupt } from '../src/interrupt';
-import type { RestorePlan } from '../src/restore/restore';
-import {
-    confirmationWord,
-    isConfirmed,
-} from '../src/ui/terminal/screens/confirm';
+import type { Overview } from '../src/overview';
+import type { RestorePlan } from '../src/restore/plan';
 import { TerminalUi } from '../src/ui/terminal/terminal';
-import { serverName, Window } from '../src/ui/terminal/window';
-import type { Overview } from '../src/ui/ui';
+import { Window } from '../src/ui/terminal/window';
+import { serverName } from '../src/ui/text';
 
 const MB = 1024 ** 2;
 const sizes = {
@@ -41,7 +38,6 @@ function backupFrom(daysAgo: number): BackupFile {
             volumes: sizes,
             duration: 161_000,
             downtime: 0,
-            writing: { bytes: 9000 * MB, duration: 116_000 },
         },
     };
 }
@@ -61,7 +57,6 @@ const install: Install = {
             mountPoint: engine.dataDir,
         })),
     volumes: [...volumes.keys()],
-    skipped: [],
     files: [],
     notCovered: [],
 };
@@ -70,7 +65,7 @@ const overview: Overview = {
     install,
     problem: null,
     stack: { running: ['appwrite'], notRunning: ['worker'], uptime: '2 days' },
-    measure: { sizes: volumes, leftOut: [], docker: disk, folder: disk },
+    usage: { sizes: volumes, leftOut: [], docker: disk, folder: disk },
     backups,
     schedule: {
         daily: '03:00',
@@ -91,20 +86,13 @@ const plan: RestorePlan = {
         dumps: [],
         filesEnd: 0,
     },
-    current: volumes,
-    removal: {
-        containers: ['a', 'b'],
-        volumes: [...volumes.keys()].map((name, i) => ({
-            name,
-            inBackup: i > 0,
-            usedBy: [],
-        })),
-        folder: true,
-        filesNotInBackup: ['extra.yml', 'clickhouse-config.xml'],
-        keepsBuilds: false,
-        problem: null,
-        isUnsure: true,
-    },
+    problem: null,
+    hasFolder: true,
+    containers: ['a', 'b'],
+    volumes: [...volumes.keys()],
+    sizes: volumes,
+    keptFiles: ['extra.yml', 'clickhouse-config.xml'],
+    keepsBuilds: false,
     folder: {
         databases: [],
         images: ['one'],
@@ -168,7 +156,7 @@ const scenes: Record<string, (session: Session) => void> = {
                 ...overview,
                 install: null,
                 stack: null,
-                measure: null,
+                usage: null,
                 backups: [],
             }),
         ),
@@ -182,7 +170,7 @@ const scenes: Record<string, (session: Session) => void> = {
         ask(
             ui.chooseSchedule(suggested, {
                 ...overview,
-                measure: null,
+                usage: null,
                 backups: [],
                 schedule: null,
             }),
@@ -219,15 +207,7 @@ const scenes: Record<string, (session: Session) => void> = {
     files: ({ ui }) => ask(ui.chooseFile(backups, 'restore', install)),
     confirm: ({ ui }) => ask(ui.confirmRestore(plan, null)),
     'confirm on an empty server': ({ ui }) =>
-        ask(
-            ui.confirmRestore(
-                {
-                    ...plan,
-                    removal: { ...plan.removal, containers: [], volumes: [] },
-                },
-                null,
-            ),
-        ),
+        ask(ui.confirmRestore({ ...plan, containers: [], volumes: [] }, null)),
     progress: ({ ui }) => {
         ui.begin('backup');
         ui.plan(['Copy MariaDB', 'Snapshot ClickHouse', 'Write the file']);
@@ -243,7 +223,7 @@ const scenes: Record<string, (session: Session) => void> = {
         ask(
             ui.showReport({
                 title: 'Backup complete',
-                facts: [['File', newest.path]],
+                facts: [{ label: 'File', value: newest.path }],
                 notes: ['Not in the backup: a folder, another one.'],
                 command: { purpose: 'Copy it:', line: 'scp example .' },
                 saved: newest,
@@ -313,37 +293,26 @@ function findBrokenFrames(frame: string): string[] {
     return broken;
 }
 
-test('a restore needs the server’s name, or a word if that says nothing', async () => {
-    expect(confirmationWord('')).toBe('delete');
-    expect(confirmationWord('localhost')).toBe('delete');
-    expect(confirmationWord('a'.repeat(41))).toBe('delete');
-    expect(confirmationWord('ubuntu-s-2vcpu-4gb-fra1-01')).toBe(
-        'ubuntu-s-2vcpu-4gb-fra1-01',
-    );
-    expect(isConfirmed('', 'delete')).toBe(false);
-    expect(isConfirmed(' Delete ', 'delete')).toBe(true);
-});
-
 test('Enter alone never deletes', async () => {
     const { ui, keys, frame } = await openUi(80, 24);
-    let answer: string | null = null;
-    ask(ui.confirmRestore(plan, newest).then((given) => (answer = given)));
+    const answered = mock();
+    ask(ui.confirmRestore(plan, newest).then(answered));
     keys.pressArrow('down');
     keys.pressEnter();
     keys.pressEnter();
     expect(await frame()).toContain('Type it first');
-    expect(answer).toBeNull();
+    expect(answered).not.toHaveBeenCalled();
 
     await keys.typeText('not it');
     keys.pressEnter();
     expect(await frame()).toContain('That’s not it');
-    expect(answer).toBeNull();
+    expect(answered).not.toHaveBeenCalled();
 
     keys.pressKey('u', { ctrl: true });
-    await keys.typeText(confirmationWord(serverName));
+    await keys.typeText(serverName);
     keys.pressEnter();
     await frame();
-    expect(answer).toBe('restore' as never);
+    expect(answered).toHaveBeenCalledWith('restore');
 });
 
 test('after a backup of this server, the first answer is to go back', async () => {

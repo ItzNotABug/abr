@@ -1,9 +1,9 @@
 import { compose } from '../appwrite/compose';
 import { docker, dockerList } from '../docker/docker';
 import type { Temporary } from '../docker/temporary';
-import { AbrError, Interrupted } from '../errors';
+import { AbrError, describe, Interrupted } from '../errors';
 
-/** A database of an install: which engine it is & where it runs. */
+/** A database of an install: which engine it is and where it runs. */
 export interface InstalledDatabase {
     engine: DatabaseEngine;
     /** Its Compose service. */
@@ -20,29 +20,27 @@ export interface LiveDatabase {
     container: string;
     /** Docker's word for its state, e.g. `running`. */
     status: string;
-    /** The container's own image, so tools & server always match. */
+    /** The container's own image, so tools and server always match. */
     image: string;
     mountPoint: string;
     env: Record<string, string>;
 }
 
-/** A consistent copy of a database, as its files or a dump. It goes into the backup in place of the live volume. */
-export interface Snapshot {
+/** Where a copy of a database goes, and from there into the backup in place of the live volume. */
+export interface Target {
     volume: string;
-    /** The folder in `volume` that holds the files, empty for all of it. */
+    /** The folder in `volume`, empty for all of it. */
     folder: string;
-    /** Its bytes, if they differ from the live volume's. */
-    size?: number;
 }
 
-export interface CopyOptions {
+export interface CopyOptions extends Target {
     /** Removes what the copy needed. */
     temporary: Temporary;
     signal: AbortSignal;
-    /** What it's copied or loaded into. */
-    volume: string;
+    /** The bytes of the live volume. */
+    size: number;
     /** Gets how much of the database is copied or loaded, from 0 to 1. */
-    onProgress: (share: number) => void;
+    onProgress: (fraction: number) => void;
 }
 
 /**
@@ -65,10 +63,8 @@ export abstract class DatabaseEngine {
     readonly dump: string | null = null;
     /** What a hot backup does with it: freeze it in place, copy its files or dump it. How far a dump is can't be told in bytes. */
     abstract readonly method: 'snapshot' | 'copy' | 'dump';
-    /** The most a dump or copy usually takes of its database's size on the disk, to tell whether a backup fits. */
-    readonly dumpShare: number = 0.25;
-    /** The bytes that loading the dump takes on the disk for a while, besides the data. */
-    readonly loadSpace: number = 0;
+    /** How large a copy or dump is at most, as a share of the volume. */
+    readonly copyShare: number = 1;
     /** The file that ABR before 0.2 wrote instead, which still has to load. */
     readonly oldDump: string | null = null;
 
@@ -101,28 +97,31 @@ export abstract class DatabaseEngine {
         };
     }
 
-    /** Whether the database really keeps its data in its volume. If not, no backup can have it. */
-    keepsDataInVolume(_live: LiveDatabase): boolean {
-        return true;
-    }
-
     /** What a backup can go without, as patterns relative to the volume. The database makes it again. */
-    async disposable(_live: LiveDatabase): Promise<string[]> {
+    async leftOut(_live: LiveDatabase): Promise<string[]> {
         return [];
     }
 
-    /** Takes a consistent copy while Appwrite keeps running. */
-    async snapshot(
+    /** Known before the copy is made, as tar's container has to mount it. */
+    async target(temporary: Temporary): Promise<Target> {
+        return { volume: await temporary.volume(this.id), folder: '' };
+    }
+
+    /**
+     * Takes a consistent copy while Appwrite keeps running.
+     *
+     * @returns its bytes, if they differ from the live volume's.
+     */
+    async copy(
         live: LiveDatabase,
         options: CopyOptions,
-    ): Promise<Snapshot> {
+    ): Promise<number | undefined> {
         try {
             return await this.take(live, options);
         } catch (error) {
             if (error instanceof Interrupted) throw error;
-            const reason = error instanceof Error ? error.message : error;
             throw new AbrError(
-                `${this.name} could not be copied: ${reason}`,
+                `${this.name} could not be copied: ${describe(error).message}`,
                 'Choose "Pause it" (semi-hot) instead, it needs no copy first.',
                 { cause: error },
             );
@@ -132,15 +131,15 @@ export abstract class DatabaseEngine {
     protected abstract take(
         live: LiveDatabase,
         options: CopyOptions,
-    ): Promise<Snapshot>;
+    ): Promise<number | undefined>;
 
-    /** Loads a restored {@link dump} into the empty database & removes it, before Appwrite starts. */
+    /** Loads a restored {@link dump} into the empty database and removes it, before Appwrite starts. */
     async loadDump(
         _database: InstalledDatabase,
         _options: CopyOptions,
     ): Promise<void> {}
 
-    /** Runs a Bash script in a container like the service's own, with its image, volumes & variables. */
+    /** Runs a Bash script in a container like the service's own, with its image, volumes and variables. */
     protected async runInstead(
         service: string,
         script: string,
@@ -166,21 +165,23 @@ export abstract class DatabaseEngine {
     }
 
     /**
-     * Runs the database's own tools next to it, with its network & data, writing into an empty volume at `/snapshot`.
+     * Runs the database's own tools next to it, with its network and data, writing into an empty volume at `/snapshot`.
      *
-     * @returns that volume, as the snapshot.
+     * @returns the bytes they wrote.
      */
     protected async copyWithTools(
         live: LiveDatabase,
-        { temporary, signal, volume }: CopyOptions,
-        tools: CheckedCopy & {
+        { temporary, signal, volume, size, onProgress }: CopyOptions,
+        tools: {
+            script: string;
             /** Passed on by name, so that secrets stay out of `ps`. */
             env: Record<string, string>;
-            /** Gets stderr line by line, returns `true` for lines that aren't errors. */
-            onNote?: (line: string) => boolean;
+            /** What the tools print to stderr although nothing failed. */
+            isHarmless?: (line: string) => boolean;
         },
-    ): Promise<Snapshot> {
-        const { env } = tools;
+    ): Promise<number> {
+        const { env, script, isHarmless } = tools;
+        const { copyShare } = this;
         const output = await temporary.run(
             {
                 image: live.image,
@@ -196,20 +197,30 @@ export abstract class DatabaseEngine {
                 command: [
                     'bash',
                     '-c',
-                    `set -eo pipefail\n${checkedCopy(tools)}\n[ ! -d /snapshot/${this.dump} ] || : > /snapshot/${this.dump}/${completeMark}\ndu -sb /snapshot`,
+                    `set -eo pipefail
+while sleep 1; do echo "@$(du -sb /snapshot 2>/dev/null | cut -f1)" >&2; done &
+${script}\ndu -sb /snapshot`,
                 ],
             },
-            { signal, env, onNote: tools.onNote },
+            {
+                signal,
+                env,
+                onNote(line) {
+                    const copied = /^@(\d+)$/.exec(line)?.[1];
+                    if (!copied) return !!isHarmless?.(line);
+                    onProgress(
+                        Math.min(1, Number(copied) / (size * copyShare)),
+                    );
+                    return true;
+                },
+            },
         );
-        return { volume, folder: '', size: Number.parseInt(output, 10) };
+        return Number.parseInt(output, 10);
     }
 }
 
-/** The last file of a dump. Without it, a restore refuses the dump before anything changes. */
-export const completeMark = 'complete';
-
 /** A copy that's compared with the server. All three are shell scripts, each table is a line in both lists. */
-export interface CheckedCopy {
+interface CheckedCopy {
     script: string;
     /** Prints the tables on the server. */
     tables: string;

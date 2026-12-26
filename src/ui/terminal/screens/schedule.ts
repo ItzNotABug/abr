@@ -1,30 +1,19 @@
-import {
-    logFile,
-    passphraseFile,
-    runTimes,
-    type DailyBackup,
-} from '../../../backup/schedule';
-import { sum } from '../../../backup/backup';
-import { estimateBackup } from '../../../backup/estimate';
-import { backupTypes, type BackupType } from '../../../backup/types';
-import { formatDuration, formatSize } from '../../../format';
-import { tasks, timeZone, until } from '../../text';
-import type { Overview } from '../../ui';
-import { below, clamp, columns, type Canvas, type Rect } from '../canvas';
+import { backupTypes } from '../../../archive/details';
+import type { DailyBackup } from '../../../backup/schedule';
+import { timeZone } from '../../../format';
+import type { Overview } from '../../../overview';
+import { tasks } from '../../text';
+import { clamp, columns } from '../canvas';
 import { Choice } from '../choice';
-import { drawDisk, drawFacts, drawOptions, type Option } from '../panels';
-import type { Screen, Status } from '../window';
-import { drawBenefits } from './type';
+import { drawOptions, type Option } from '../parts/options';
+import { drawDay, drawKept } from '../parts/schedule';
+import { drawBenefits, typeTexts } from '../parts/types';
+import type { Screen } from '../window';
 
-function typeOf({ type }: DailyBackup): BackupType {
-    return backupTypes.find(({ id }) => id === type) ?? backupTypes[0]!;
-}
-
-/** When, how & how many: everything about the daily backup at once. */
+/** When, how and how many: everything about the daily backup at once. */
 export function scheduleScreen(
     wanted: DailyBackup,
     overview: Overview,
-    status: () => Status,
     onDone: (plan: DailyBackup | 'off') => void,
     onBack: () => void,
 ): Screen {
@@ -51,13 +40,15 @@ export function scheduleScreen(
         if (selected === encrypted) plan.encrypt = !plan.encrypt;
         if (selected === kept) plan.keep = clamp(plan.keep + step, 1, 9999);
         if (selected === type) {
-            const at = backupTypes.indexOf(typeOf(plan)) + step;
-            plan.type = backupTypes.at(at % backupTypes.length)?.id ?? 'hot';
+            const at = backupTypes.indexOf(plan.type) + step;
+            plan.type = backupTypes.at(at % backupTypes.length) ?? 'hot';
         }
-
+        showValues();
+    };
+    const showValues = () => {
         time.value = plan.daily;
         type.value = plan.type;
-        type.detail = typeOf(plan).downtime;
+        type.detail = typeTexts[plan.type].downtime;
         encrypted.value = plan.encrypt ? 'yes' : 'no';
         encrypted.detail = schedule?.encrypt
             ? 'With the saved passphrase'
@@ -65,12 +56,10 @@ export function scheduleScreen(
         if (!plan.encrypt) encrypted.detail = 'Anyone with a file can read it';
         kept.value = String(plan.keep);
     };
-    // changes nothing, but shows the values.
-    change(0);
+    showValues();
 
     return {
         title: tasks.schedule,
-        status,
         draw(canvas, body) {
             const isSmall = canvas.size === 'small';
             const [left, right] = columns(canvas, body);
@@ -87,7 +76,7 @@ export function scheduleScreen(
                 { gap },
             );
             drawDay(canvas, { ...right, height: upper }, plan, overview);
-            drawBenefits(canvas, { ...left, ...lower }, typeOf(plan));
+            drawBenefits(canvas, { ...left, ...lower }, plan.type);
             drawKept(canvas, { ...right, ...lower }, plan, overview);
         },
         hints: () => [
@@ -115,63 +104,7 @@ export function scheduleScreen(
 
 function shift(daily: string, by: number): string {
     const [hours = 0, minutes = 0] = daily.split(':').map(Number);
-    // a day without a change of the clocks.
+    // a day on which the clocks don't change.
     const time = new Date(2000, 0, 1, hours, minutes + by);
     return time.toTimeString().slice(0, 5);
-}
-
-/** The time in large digits, & what follows from the plan. */
-export function drawDay(
-    canvas: Canvas,
-    rect: Rect,
-    plan: DailyBackup,
-    { backups, measure, schedule }: Overview,
-): void {
-    const { daily, encrypt } = plan;
-    const title = schedule ? 'Every day' : 'Not on yet';
-    const inner = canvas.panel(rect, title, { right: timeZone });
-    canvas.large(inner.x, inner.y, daily, 'accent');
-    const bytes = measure && sum(measure.sizes.values());
-    const estimate = estimateBackup(typeOf(plan), backups, bytes);
-    drawFacts(canvas, below(inner, inner.y + 4), [
-        { label: 'Next', value: until(runTimes(daily).next), color: 'text' },
-        {
-            label: 'Takes',
-            value: estimate
-                ? `about ${formatDuration(estimate.duration)}`
-                : 'known afterwards',
-        },
-        { label: 'Log', value: logFile },
-        ...(encrypt ? [{ label: 'Passphrase', value: passphraseFile }] : []),
-    ]);
-}
-
-/** Which backups stay, & whether the disk has room for them. */
-export function drawKept(
-    canvas: Canvas,
-    rect: Rect,
-    { type, keep }: DailyBackup,
-    { backups, measure }: Overview,
-): void {
-    const inner = canvas.panel(rect, 'What stays');
-    const { x, y, width } = inner;
-    const start = canvas.text(x, y, '· · · ', { color: 'muted' });
-    const shown = Math.min(keep, Math.floor((width - 6) / 2));
-    canvas.text(start, y, '■ '.repeat(shown), { color: 'accent' });
-    const text = `The newest ${keep}, and those you make yourself`;
-    canvas.text(x, y + 1, text, { color: 'soft', max: width });
-    if (!measure) return;
-    const last = backups.find(({ details }) => details?.type === type);
-    const size = (last ?? backups[0])?.size ?? 0;
-    const there = backups.filter(({ details }) => details?.scheduled).length;
-    // the oldest one is only deleted once the new one is complete.
-    const added = Math.max(1, keep + 1 - there) * size;
-    const { free } = measure.folder;
-    drawDisk(canvas, { ...inner, y: y + 3 }, measure.folder, {
-        added,
-        isTight: added > free,
-        text: size
-            ? `${formatSize(free)} free, they need ${formatSize(added)} more`
-            : `${formatSize(free)} free`,
-    });
 }

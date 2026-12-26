@@ -1,32 +1,22 @@
-import * as fs from 'node:fs';
-import * as path from 'node:path';
 import { appwriteDir } from '../appwrite/compose';
-import { insideOf, isUnfinished, type Setup } from '../appwrite/install';
-import { requireHelper } from '../archive/helper';
+import { insideOf, isUnfinished } from '../appwrite/install';
+import type { BackupFile } from '../archive/backups';
 import type { BackupContents } from '../archive/reader';
-import {
-    backupsDir,
-    describeBackup,
-    listBackups,
-    type BackupFile,
-} from '../archive/library';
 import { requireDocker } from '../docker/docker';
+import { requireHelper } from '../docker/helper';
 import { acquireLock } from '../docker/lock';
-import { AbrError, WrongPassphrase } from '../errors';
+import { AbrError, Cancelled, UsageError, WrongPassphrase } from '../errors';
 import { formatDuration, formatTime } from '../format';
-import { readCurrent } from '../restore/current';
+import { passphraseVariable } from '../passphrase';
 import { removeNewFolder } from '../restore/folder';
-import {
-    checkBackup,
-    planRestore,
-    restoreBackup,
-    type RestorePlan,
-    type RestoreResult,
-} from '../restore/restore';
-import { missingFacts, shareable } from '../ui/text';
-import { Cancelled, type Report, type Ui } from '../ui/ui';
+import { checkBackup, planRestore, type RestorePlan } from '../restore/plan';
+import { restoreBackup, type RestoreResult } from '../restore/restore';
+import { readServer } from '../restore/server';
+import { missingNotes } from '../ui/text';
+import type { Fact, Report } from '../ui/ui';
 import { backup } from './backup';
-import { passphraseVariable, type Context } from './context';
+import type { Context } from './context';
+import { pickBackup } from './pick';
 
 export interface RestoreCommand {
     file?: string;
@@ -34,20 +24,26 @@ export interface RestoreCommand {
     yes?: boolean;
 }
 
-/** `abr restore`: checks a backup, shows what it replaces, & only then replaces it. */
+/** `abr restore`: checks a backup, shows what it replaces, and only then replaces it. */
 export async function restore(
     { file: name, yes }: RestoreCommand,
     context: Context,
 ): Promise<Report> {
     const { ui, interrupt } = context;
+    if (!yes && !ui.canAsk) {
+        throw new UsageError(
+            'Without a terminal, ABR can’t ask whether to replace Appwrite.',
+            'Add --yes if you want that.',
+        );
+    }
     await requireDocker();
     await acquireLock();
-    // refuses another folder's Appwrite before a long check. The plan looks again.
-    const { setup, isUnsure } = await readCurrent();
-    if (yes && isUnsure) {
+    // fails early if the Appwrite here belongs to another folder, as checking a backup takes long.
+    const { setup, containers, volumes: current } = await readServer();
+    if (yes && current.length && !containers.length && !isUnfinished()) {
         throw new AbrError(
-            `Nothing tells whether this server’s Appwrite was started from ${appwriteDir()}, so ABR has to ask.`,
-            'Run it in a terminal, without --yes. Nothing was changed.',
+            `There are volumes of an Appwrite, but no containers that tell whether it’s the one in ${appwriteDir()}.`,
+            'Start it with "docker compose up -d" first, or restore in a terminal without --yes. Nothing was changed.',
         );
     }
 
@@ -65,26 +61,12 @@ export async function restore(
         let saved: BackupFile | null = null;
         while (!yes && (await ui.confirmRestore(plan, saved)) === 'backup') {
             saved = await backUpFirst(context);
-            // it took some of the disk.
+            // again, as the new backup takes up space.
             plan = await planRestore(file, contents, options);
         }
 
-        const startedAt = Date.now();
-        for (let isFirst = true; ; isFirst = false) {
-            ui.begin('restore');
-            try {
-                const result = await restoreBackup(plan, options);
-                if (!isFirst) result.downtime = Date.now() - startedAt;
-                return report(plan, result);
-            } catch (error) {
-                // the person already agreed to it, & Appwrite is off until it works.
-                if (interrupt.signal.aborted || !isUnfinished()) throw error;
-                if (!(await ui.showError(error, { canRetry: true }))) {
-                    throw new Cancelled();
-                }
-            }
-            plan = await planRestore(file, contents, options);
-        }
+        ui.begin('restore');
+        return report(plan, await restoreBackup(plan, options));
     } finally {
         await removeNewFolder();
     }
@@ -92,45 +74,47 @@ export async function restore(
 
 function report(
     plan: RestorePlan,
-    { oldFolder, downtime, answers }: RestoreResult,
+    { oldFolder, downtime, isUp }: RestoreResult,
 ): Report {
-    const { file, removal, folder } = plan;
-    const kept = [...removal.filesNotInBackup, ...folder.moved];
+    const { file, keptFiles, folder } = plan;
+    const facts: Fact[] = [
+        { label: 'Backup', value: describeAge(file) },
+        { label: 'Appwrite', value: `was off for ${formatDuration(downtime)}` },
+    ];
+    if (oldFolder) facts.push({ label: 'Old folder', value: oldFolder });
+
+    const notes: string[] = [];
+    if (!isUp) {
+        notes.push(
+            'Look at "docker compose logs appwrite" in the appwrite folder.',
+        );
+    }
+    const kept = [...keptFiles, ...folder.moved];
+    if (kept.length) {
+        notes.push(
+            `The backup didn’t have ${kept.join(', ')}, so ABR kept this server’s.`,
+        );
+    }
+    if (folder.formerDir) {
+        notes.push(
+            `The backup’s Compose files named ${folder.formerDir}, now they name ${appwriteDir()}.`,
+        );
+    }
+    notes.push(
+        ...missingNotes(plan),
+        'On a new domain? Change it in appwrite/.env, then run "docker compose up -d" there.',
+    );
     return {
-        title: answers
+        title: isUp
             ? 'Restore complete, Appwrite is running'
             : 'Everything is restored, but Appwrite doesn’t answer yet',
-        failed: !answers,
-        facts: [
-            ['Backup', describeAge(file)],
-            ['Appwrite', `was off for ${formatDuration(downtime)}`],
-            ...(oldFolder
-                ? ([['Old folder', oldFolder]] satisfies Report['facts'])
-                : []),
-        ],
-        notes: [
-            ...(answers
-                ? []
-                : [
-                      'Look at "docker compose logs appwrite" in the appwrite folder.',
-                  ]),
-            ...(kept.length
-                ? [
-                      `The backup didn’t have ${kept.join(', ')}, so ABR kept this server’s.`,
-                  ]
-                : []),
-            ...(folder.formerDir
-                ? [
-                      `The backup’s Compose files named ${folder.formerDir}, now they name ${appwriteDir()}.`,
-                  ]
-                : []),
-            ...missingFacts(plan),
-            'On a new domain? Change it in appwrite/.env, then run "docker compose up -d" there.',
-        ],
+        failed: !isUp,
+        facts,
+        notes,
     };
 }
 
-/** The `appwrite` folder gets another name, & the backup's path would be wrong. */
+/** The restore renames the `appwrite` folder, so a backup inside of it couldn't be found anymore. */
 function requireOutside({ path: file }: BackupFile): void {
     if (insideOf(appwriteDir(), file) === null) return;
     throw new AbrError(
@@ -139,7 +123,7 @@ function requireOutside({ path: file }: BackupFile): void {
     );
 }
 
-/** Saves what a restore is about to delete. A person who changes their mind, or a failure, leads back to the question. */
+/** Backs up what a restore is about to delete. `null` if that was cancelled or failed. */
 async function backUpFirst(context: Context): Promise<BackupFile | null> {
     const next = 'back to the restore';
     try {
@@ -149,52 +133,12 @@ async function backUpFirst(context: Context): Promise<BackupFile | null> {
     } catch (error) {
         if (error instanceof Cancelled) return null;
         if (!(error instanceof AbrError)) throw error;
-        await context.ui.showError(error, { next });
+        await context.ui.showError(error, next);
         return null;
     }
 }
 
-/**
- * The backup from `--file`, by its name or path, or the one a person picks.
- *
- * @param setup what's here now, to compare it with the backups.
- */
-export async function pickBackup(
-    name: string | undefined,
-    purpose: 'restore' | 'share',
-    ui: Ui,
-    setup: Setup | null = null,
-): Promise<BackupFile> {
-    if (name) {
-        const found = [path.resolve(name), path.join(backupsDir(), name)].find(
-            (file) => fs.existsSync(file),
-        );
-        if (found) return describeBackup(found);
-        throw new AbrError(`There’s no backup ${name}.`);
-    }
-
-    const backups = listBackups();
-    if (backups.length === 0) {
-        throw new AbrError(
-            'There are no backups in this folder.',
-            'Put them into a folder called backups, next to the appwrite folder.',
-        );
-    }
-    if (purpose === 'restore') {
-        return ui.chooseFile(backups, purpose, setup);
-    }
-
-    const encrypted = shareable(backups);
-    if (encrypted.length === 0) {
-        throw new AbrError(
-            'Only encrypted backups can be shared, as Cloudflare can read what goes through its tunnel.',
-            'Make one with "abr backup --encrypt".',
-        );
-    }
-    return ui.chooseFile(encrypted, purpose, null);
-}
-
-/** Checks the backup, & asks again for a passphrase that doesn't open it. */
+/** Checks the backup, and asks again for a passphrase that doesn't open it. */
 async function checkWithPassphrase(
     file: BackupFile,
     { ui, interrupt }: Context,

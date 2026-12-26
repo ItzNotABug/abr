@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { AbrError, DockerError, Interrupted } from '../errors';
@@ -10,7 +10,7 @@ export interface DockerOptions {
     /** Written to stdin, which is empty otherwise. It ends where an iterable fails. */
     input?: string | AsyncIterable<string>;
     signal?: AbortSignal;
-    /** For commands that take as long as they take, such as pulls & archives. Others are stopped after a minute. */
+    /** Without a time limit, for pulls and archives. Others are stopped after a minute. */
     untimed?: boolean;
     /** Gets stdout line by line, instead of returning it. */
     onLine?: (line: string) => void;
@@ -18,7 +18,7 @@ export interface DockerOptions {
     onNote?: (line: string) => boolean;
 }
 
-const patience = 60_000;
+const timeout = 60_000;
 
 /** Enough of stderr to explain a failure, some tools print a line per table. */
 const errorLines = 20;
@@ -39,7 +39,7 @@ function lineReader(use: (line: string) => void) {
 }
 
 /**
- * Runs docker & returns its stdout.
+ * Runs docker and returns its stdout.
  *
  * In a process group of its own, so Ctrl+C reaches only ABR, which then stops or finishes what runs.
  */
@@ -65,7 +65,7 @@ export function docker(
             : setTimeout(() => {
                   timedOut = true;
                   child.kill('SIGKILL');
-              }, patience);
+              }, timeout);
 
         let stdout = '';
         const errors: string[] = [];
@@ -121,17 +121,6 @@ export async function dockerList(
     options?: DockerOptions,
 ): Promise<string[]> {
     return (await docker(args, options)).split('\n').filter(Boolean);
-}
-
-/** {@link docker} for a forced exit: blocks, for up to 5 seconds. Tells whether it worked. */
-export function dockerNow(args: string[]): boolean {
-    const { status } = spawnSync('docker', args, {
-        timeout: 5000,
-        // a child ignoring the default SIGTERM would keep blocking the exit.
-        killSignal: 'SIGKILL',
-        stdio: 'ignore',
-    });
-    return status === 0;
 }
 
 /** Fails with the next step if docker can't be used. */

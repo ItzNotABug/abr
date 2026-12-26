@@ -2,17 +2,18 @@ import * as os from 'node:os';
 
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'] as const;
 
-export type StopSignal = (typeof signals)[number];
+type StopSignal = (typeof signals)[number];
 
 /**
- * Ctrl+C & signals, from the terminal or a screen's own key.
+ * Ctrl+C and signals, from the terminal or a screen's own key.
  *
- * The first one aborts `signal`, so whatever runs can clean up & bring Appwrite back.
+ * The first one aborts `signal`, so whatever runs can clean up and bring Appwrite back.
  * The second one exits within seconds, after the `onForce` steps.
  */
 export class Interrupt {
     readonly #controller = new AbortController();
-    readonly #forceSteps: (() => void)[] = [];
+    readonly #forceSteps: (() => void | Promise<void>)[] = [];
+    #forced: Promise<void> | null = null;
     #received: StopSignal | null = null;
     #hasTerminal = true;
     #guard: { warn: () => void; warned: boolean } | null = null;
@@ -34,7 +35,7 @@ export class Interrupt {
     listen(): void {
         // `on`, not `once`: without a listener the second signal would end ABR before its cleanup.
         for (const name of signals) process.on(name, () => this.trigger(name));
-        // a hung up terminal fails writes with EIO, which must not stop the cleanup.
+        // once the terminal is closed, writes to it fail with EIO. That must not stop the cleanup.
         process.stdout.on('error', () => {});
         process.stderr.on('error', () => {});
     }
@@ -56,23 +57,30 @@ export class Interrupt {
                 return this.#guard.warn();
             }
         }
+        // a closed terminal sends it twice at once, which isn't someone in a hurry: Appwrite has to come back first.
+        if (name === 'SIGHUP' && this.#received) return;
         this.stop(name);
     }
 
-    /** Stops even guarded work. For screens, which ask before. */
+    /** Stops even guarded work, for screens that asked first. */
     stop(name: StopSignal): void {
         if (this.#received) {
-            // newest first: a screen closes before cleanups print.
-            for (const step of this.#forceSteps.reverse()) step();
-            process.exit(this.exitCode ?? 1);
+            this.#forced ??= this.#force();
+            return;
         }
         this.#received = name;
         this.#controller.abort();
     }
 
-    /** Runs `step` before a forced exit. Nothing async runs anymore by then. */
-    onForce(step: () => void): void {
+    /** Runs `step` before a forced exit. Only closing the screen may take a moment. */
+    onForce(step: () => void | Promise<void>): void {
         this.#forceSteps.push(step);
+    }
+
+    async #force(): Promise<void> {
+        // newest first: the screen closes last, and then prints what the others had to say.
+        for (const step of this.#forceSteps.reverse()) await step();
+        process.exit(this.exitCode ?? 1);
     }
 
     /**

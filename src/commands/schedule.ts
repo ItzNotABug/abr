@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { readInstall } from '../appwrite/install';
-import { listBackups } from '../archive/library';
+import { listBackups } from '../archive/backups';
 import {
     cronFile,
     logFile,
@@ -14,20 +14,24 @@ import {
     type DailyBackup,
 } from '../backup/schedule';
 import { checkSpace } from '../backup/space';
-import { backupTypes } from '../backup/types';
 import { requireDocker } from '../docker/docker';
 import { AbrError } from '../errors';
-import { formatSize } from '../format';
-import { timeZone, until } from '../ui/text';
-import type { Overview, Report } from '../ui/ui';
-import { passphraseVariable, type Context } from './context';
-import { measureInstall, readOverview, whileMeasuring } from './overview';
+import { formatSize, timeZone, until } from '../format';
+import {
+    measureInstall,
+    readOverview,
+    whileMeasuring,
+    type Overview,
+} from '../overview';
+import { passphraseVariable } from '../passphrase';
+import type { Report } from '../ui/ui';
+import type { Context } from './context';
 
 export interface ScheduleCommand extends Partial<DailyBackup> {
     off?: boolean;
 }
 
-/** `abr schedule`: a backup every day, or not anymore. Cron runs it, so nothing of ABR stays in the background. */
+/** `abr schedule`: turns the daily backup on or off. Cron runs it. */
 export async function schedule(
     options: ScheduleCommand,
     context: Context,
@@ -62,10 +66,10 @@ export async function schedule(
         encrypt: options.encrypt ?? before.encrypt,
         keep: options.keep ?? before.keep,
     };
-    // with a time, the command line says enough.
+    // with a time, it's set up without questions.
     const plan = options.daily
         ? wanted
-        : await whileMeasuring(overview, context, () =>
+        : await whileMeasuring(overview, context.interrupt.signal, () =>
               ui.chooseSchedule(wanted, overview),
           );
     if (plan === 'off') return turnOff(context);
@@ -76,20 +80,24 @@ export async function schedule(
           (isSaved ? null : await ui.askPassphrase('schedule')))
         : null;
     ui.begin('schedule');
-    const measured =
-        overview.measure ??
+    const usage =
+        overview.usage ??
         (await measureInstall(install, context.interrupt.signal));
-    const type = backupTypes.find(({ id }) => id === plan.type);
-    const shortage = type && checkSpace(measured, install.databases, type);
-    const lost = plan.encrypt ? [] : passphraseNote();
+    const shortage = checkSpace(usage, install.databases, plan.type);
     writeSchedule(plan, passphrase, program, Bun.which('docker') ?? '');
     return {
         title: `The daily backup is on, the next one runs ${until(runTimes(plan.daily).next)}`,
         facts: [
-            ['Time', `${plan.daily}, ${timeZone}`],
-            ['Type', `${plan.type}, ${plan.encrypt ? '' : 'not '}encrypted`],
-            ['Kept', `${plan.keep}, older scheduled ones get deleted`],
-            ['Log', logFile],
+            { label: 'Time', value: `${plan.daily}, ${timeZone}` },
+            {
+                label: 'Type',
+                value: `${plan.type}, ${plan.encrypt ? '' : 'not '}encrypted`,
+            },
+            {
+                label: 'Kept',
+                value: `${plan.keep}, older scheduled ones get deleted`,
+            },
+            { label: 'Log', value: logFile },
         ],
         notes: [
             ...(shortage
@@ -100,25 +108,27 @@ export async function schedule(
             plan.encrypt
                 ? `Cron reads the passphrase from ${passphraseFile}. Keep a copy of it on another computer, and of some backups too.`
                 : 'Keep some backups on another computer, too.',
-            ...lost,
+            ...(plan.encrypt ? [] : passphraseNote()),
         ],
     };
 }
 
-/** What a person has to know before the saved passphrase is deleted. */
 function passphraseNote(): string[] {
     return fs.existsSync(passphraseFile)
         ? [
-              `${passphraseFile} is deleted, but your encrypted backups still need that passphrase.`,
+              `Your encrypted backups need the passphrase in ${passphraseFile}, so it stays there.`,
           ]
         : [];
 }
 
 function turnOff({ ui }: Context): Report {
     ui.begin('schedule');
-    const notes = ['Your backups stay.', ...passphraseNote()];
     removeSchedule();
-    return { title: 'The daily backup is off', facts: [], notes };
+    return {
+        title: 'The daily backup is off',
+        facts: [],
+        notes: ['Your backups stay.', ...passphraseNote()],
+    };
 }
 
 function requireRoot(program: string): void {
@@ -136,7 +146,7 @@ function requireRoot(program: string): void {
     }
 }
 
-/** Its folder says nothing, other packages create that too. This file is there while it runs. */
+/** `/etc/cron.d` can exist without cron, but `crond.pid` only while it runs. */
 function requireCron(): void {
     try {
         process.kill(Number(fs.readFileSync('/var/run/crond.pid', 'utf8')), 0);

@@ -1,31 +1,16 @@
-import type { Install, Setup } from '../appwrite/install';
-import type { StackState } from '../appwrite/stack';
-import type { BackupFile } from '../archive/library';
-import type { DailyBackup, Schedule } from '../backup/schedule';
-import type { BackupType } from '../backup/types';
-import type { Measure, Shortage } from '../docker/disk';
+import type { Setup } from '../appwrite/install';
+import type { BackupFile } from '../archive/backups';
+import type { BackupType } from '../archive/details';
+import type { DailyBackup } from '../backup/schedule';
+import type { Shortage } from '../docker/disk';
+import type { Overview } from '../overview';
 import type { Progress } from '../progress';
-import type { RestorePlan } from '../restore/restore';
+import type { RestorePlan } from '../restore/plan';
 import type { Download } from '../share/server';
 import type { Share } from '../share/share';
 
-/** What a person can do, as on the command line. */
+/** The commands to choose from, named as on the command line. */
 export type CommandName = 'backup' | 'schedule' | 'restore' | 'share';
-
-/** This server, as screens show it. */
-export interface Overview {
-    /** `null` if there's no Appwrite in this folder. */
-    install: Install | null;
-    /** Why the install can't be read, if it can't. */
-    problem: string | null;
-    stack: StackState | null;
-    /** `null` until it's known, which takes a few seconds. */
-    measure: Measure | null;
-    /** Newest first. */
-    backups: BackupFile[];
-    /** `null` if there's no daily backup. */
-    schedule: Schedule | null;
-}
 
 /** For one new backup, for every scheduled one, or to open one. */
 export type PassphrasePurpose = 'encrypt' | 'schedule' | 'open';
@@ -36,34 +21,36 @@ export interface BackupChoice {
     encrypt: boolean;
 }
 
+/** A labelled line, as many screens show them. */
+export interface Fact {
+    label: string;
+    value: string;
+    color?: 'text' | 'soft' | 'warn' | 'good';
+}
+
 /** How something ended well. */
 export interface Report {
     title: string;
-    /** Whether it isn't what the person wanted after all, for the exit code. */
+    /** Whether it didn't fully work, for the exit code. */
     failed?: boolean;
-    facts: [label: string, value: string][];
+    facts: Fact[];
     /** What to know or do now. */
     notes: string[];
-    /** A command to go on with, & what it's for. */
+    /** A command to go on with, and what it's for. */
     command?: { purpose: string; line: string };
     /** The backup that was made. */
     saved?: BackupFile;
 }
 
-export interface ErrorOptions {
-    /** What comes after it, if ABR doesn't end. */
-    next?: string;
-    /** Whether doing it again right away makes sense. */
-    canRetry?: boolean;
-}
-
 /**
- * What a person sees & answers. The commands & the engine only know this,
- * so the same code runs on a full screen, as plain text in cron, & in tests.
+ * What the user sees and answers. Commands, backups and restores only know this,
+ * so the same code runs on a full screen, as plain text in cron, and in tests.
  *
- * Questions fail with `Cancelled` if the person goes back, & with `UsageError` if nobody can answer.
+ * Questions fail with `Cancelled` if the user goes back, and with `UsageError` without a terminal.
  */
 export interface Ui extends Progress {
+    /** Whether it can ask questions. */
+    readonly canAsk: boolean;
     /** Changes of the overview show up while the question is open. */
     chooseCommand(overview: Overview): Promise<CommandName>;
     /** @param known what the command line said already. */
@@ -113,11 +100,7 @@ export interface Ui extends Progress {
 
     /** @param next what comes after it, if ABR doesn't end. */
     showReport(report: Report, next?: string): Promise<void>;
-    /** @returns whether to do it again. */
-    showError(error: unknown, options?: ErrorOptions): Promise<boolean>;
+    showError(error: unknown, next?: string): Promise<void>;
     /** Gives the terminal back. Must work at any moment, also twice. */
-    close(): void;
+    close(): Promise<void>;
 }
-
-/** The person went back or chose not to do it. Nothing was changed. */
-export class Cancelled extends Error {}

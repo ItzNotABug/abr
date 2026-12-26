@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { deleteOldScheduled, listBackups } from '../src/archive/backups';
 import type { BackupDetails } from '../src/archive/details';
-import { deleteOldScheduled, listBackups } from '../src/archive/library';
 import {
     checkLast,
     cronText,
@@ -33,7 +33,6 @@ const details: BackupDetails = {
     volumes: { example: 1 },
     duration: 1,
     downtime: 0,
-    writing: { bytes: 1, duration: 1 },
 };
 
 /** @param text of its details file, `null` for none. */
@@ -139,7 +138,7 @@ describe('what cron reads', () => {
         expect(text).toEndWith('\n');
     });
 
-    test('has the type & no passphrase if it isn’t encrypted', () => {
+    test('has the type and no passphrase if it isn’t encrypted', () => {
         const plan = {
             ...suggested,
             type: 'semi-hot' as const,
@@ -159,7 +158,7 @@ describe('what cron reads', () => {
         expect(parseCron('')).toBeNull();
     });
 
-    test('runs in a shell with the exact folder & passphrase', async () => {
+    test('runs in a shell with the exact folder and passphrase', async () => {
         const odd = `${folder}/it's 100% "odd" $HOME`;
         fs.mkdirSync(odd);
         const program = `${odd}/abr`;

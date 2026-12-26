@@ -1,26 +1,25 @@
 import type { Setup } from '../../appwrite/install';
-import type { BackupFile } from '../../archive/library';
+import type { BackupFile } from '../../archive/backups';
 import type { DailyBackup } from '../../backup/schedule';
 import type { Shortage } from '../../docker/disk';
-import { Interrupted } from '../../errors';
+import { Cancelled, Interrupted } from '../../errors';
 import { formatDuration } from '../../format';
 import type { Interrupt } from '../../interrupt';
+import type { Overview } from '../../overview';
 import type { AppwriteState } from '../../progress';
-import type { RestorePlan } from '../../restore/restore';
+import type { RestorePlan } from '../../restore/plan';
 import type { Download } from '../../share/server';
 import type { Share } from '../../share/share';
+import { Job } from '../job';
 import { PlainUi } from '../plain';
-import {
-    Cancelled,
-    type BackupChoice,
-    type CommandName,
-    type ErrorOptions,
-    type Overview,
-    type PassphrasePurpose,
-    type Report,
-    type Ui,
+import { serverName } from '../text';
+import type {
+    BackupChoice,
+    CommandName,
+    PassphrasePurpose,
+    Report,
+    Ui,
 } from '../ui';
-import { Job } from './job';
 import { confirmScreen } from './screens/confirm';
 import { filesScreen } from './screens/files';
 import { passphraseScreen } from './screens/passphrase';
@@ -32,13 +31,14 @@ import { spaceScreen } from './screens/space';
 import { startScreen } from './screens/start';
 import { stopScreen } from './screens/stop';
 import { typeScreen } from './screens/type';
-import { serverName, Window, type Screen, type Status } from './window';
+import { Window, type Screen, type Status } from './window';
 
-/** The full screen, for a person in a terminal. */
+/** The full screen in a terminal. */
 export class TerminalUi implements Ui {
+    readonly canAsk = true;
     /** Prints what stays in the terminal after the full screen is gone. */
-    readonly #afterwards = new PlainUi();
-    #receipts: (() => void)[] = [];
+    readonly #plain = new PlainUi();
+    #printLater: (() => void)[] = [];
     #overview: Overview | null = null;
     /** The last list to choose from. It stays next to what's asked after it. */
     #behind: Screen | null = null;
@@ -51,24 +51,23 @@ export class TerminalUi implements Ui {
         private readonly interrupt: Interrupt,
     ) {
         window.onCtrlC = () => this.#pressCtrlC();
+        window.status = () => this.#status();
     }
 
     static async open(interrupt: Interrupt): Promise<TerminalUi> {
         return new TerminalUi(await Window.open(), interrupt);
     }
 
-    close(): void {
-        this.window.close();
-        const receipts = this.#receipts;
-        this.#receipts = [];
-        for (const print of receipts) print();
+    async close(): Promise<void> {
+        await this.window.close();
+        const prints = this.#printLater;
+        this.#printLater = [];
+        for (const print of prints) print();
     }
-
-    // questions
 
     chooseCommand(overview: Overview): Promise<CommandName> {
         this.#overview = overview;
-        // a new round, what an earlier one did is over.
+        // the start screen doesn't belong to the last command anymore.
         this.#job = null;
         return this.#ask((done, cancel) => startScreen(overview, done, cancel));
     }
@@ -79,25 +78,11 @@ export class TerminalUi implements Ui {
     ): Promise<BackupChoice> {
         this.#overview = overview;
         const { type, encrypt } = known;
-        const create = (
-            done: (choice: BackupChoice) => void,
-            cancel: () => void,
-        ) =>
-            (this.#behind = typeScreen(
-                known,
-                overview,
-                this.#status,
-                done,
-                cancel,
-            ));
-        if (type && encrypt !== undefined) {
-            create(
-                () => {},
-                () => {},
-            );
-            return { type, encrypt };
-        }
-        return this.#ask(create);
+        if (type && encrypt !== undefined) return { type, encrypt };
+        return this.#ask(
+            (done, cancel) =>
+                (this.#behind = typeScreen(known, overview, done, cancel)),
+        );
     }
 
     chooseSchedule(
@@ -107,13 +92,7 @@ export class TerminalUi implements Ui {
         this.#overview = overview;
         return this.#ask(
             (done, cancel) =>
-                (this.#behind = scheduleScreen(
-                    wanted,
-                    overview,
-                    this.#status,
-                    done,
-                    cancel,
-                )),
+                (this.#behind = scheduleScreen(wanted, overview, done, cancel)),
         );
     }
 
@@ -122,14 +101,7 @@ export class TerminalUi implements Ui {
         problem?: string,
     ): Promise<string> {
         return this.#ask((done, cancel) =>
-            passphraseScreen(
-                purpose,
-                problem,
-                this.#behind,
-                this.#status,
-                done,
-                cancel,
-            ),
+            passphraseScreen(purpose, problem, this.#behind, done, cancel),
         );
     }
 
@@ -144,7 +116,6 @@ export class TerminalUi implements Ui {
                     backups,
                     purpose,
                     setup,
-                    this.#status,
                     done,
                     cancel,
                 )),
@@ -157,7 +128,6 @@ export class TerminalUi implements Ui {
                 shortage,
                 this.#overview?.backups ?? [],
                 this.#behind,
-                this.#status,
                 done,
             ),
         );
@@ -174,37 +144,35 @@ export class TerminalUi implements Ui {
         );
     }
 
-    // progress
-
     begin(command: CommandName, expected?: Map<string, number>): void {
-        const { measure, backups } = this.#overview ?? {};
+        const { usage, backups } = this.#overview ?? {};
         const last = backups?.[0]?.details?.volumes;
-        // a backup is about as large as what the start screen measured, or as the last one.
+        // until the backup measures again, the start screen's sizes or those of the last backup are close.
         const known =
             command === 'backup'
-                ? (measure?.sizes ?? new Map(Object.entries(last ?? {})))
+                ? (usage?.sizes ?? new Map(Object.entries(last ?? {})))
                 : undefined;
         const job = new Job(command, expected ?? known, this.#job);
         this.#job = job;
-        this.window.show(progressScreen(job, this.#status));
+        this.window.show(progressScreen(job));
     }
 
     plan(steps: string[]): void {
         const job = this.#job;
         if (!job) return;
         job.plan(steps);
-        // a question may have taken its place.
-        this.window.show(progressScreen(job, this.#status));
+        // a question may be on the screen.
+        this.window.show(progressScreen(job));
     }
 
     next(): void {
         this.#job?.next();
-        this.#showShare();
+        this.#updateTitle();
     }
 
     amount(done: number, total: number): void {
         this.#job?.amount(done, total);
-        this.#showShare();
+        this.#updateTitle();
     }
 
     volumes(sizes: Map<string, number>, estimated: Set<string>): void {
@@ -213,7 +181,7 @@ export class TerminalUi implements Ui {
 
     moved(volume: string, bytes: number): void {
         this.#job?.moved(volume, bytes);
-        this.#showShare();
+        this.#updateTitle();
     }
 
     appwrite(state: AppwriteState): void {
@@ -224,26 +192,22 @@ export class TerminalUi implements Ui {
     warn(message: string): void {
         this.#job?.warn(message);
         this.window.redraw();
-        const print = () => this.#afterwards.warn(message);
-        // the last words before a forced exit.
+        const print = () => this.#plain.warn(message);
+        // the full screen is gone already, as in a forced exit.
         if (this.window.isClosed) print();
-        else this.#receipts.push(print);
+        else this.#printLater.push(print);
     }
 
     showShare(share: Share): void {
-        this.window.show(
-            shareScreen(share, this.#status, (text) => this.window.copy(text)),
-        );
+        this.window.show(shareScreen(share, (text) => this.window.copy(text)));
     }
 
     downloadChanged(_download: Download): void {
         this.window.redraw();
     }
 
-    // endings
-
     async showReport(report: Report, next = 'quit'): Promise<void> {
-        this.#receipts.push(() => void this.#afterwards.showReport(report));
+        this.#printLater.push(() => void this.#plain.showReport(report));
         const job = this.#job;
         if (!job) return;
         this.window.setTitle(`Done, ${serverName}`);
@@ -253,36 +217,22 @@ export class TerminalUi implements Ui {
         );
     }
 
-    async showError(
-        error: unknown,
-        options: ErrorOptions = {},
-    ): Promise<boolean> {
-        const print = () => void this.#afterwards.showError(error);
-        this.#receipts.push(print);
+    async showError(error: unknown, next = 'quit'): Promise<void> {
+        const print = () => void this.#plain.showError(error);
+        this.#printLater.push(print);
         this.window.setTitle(`Failed, ${serverName}`);
         this.window.notify('That didn’t work');
-        let again = false;
         await this.#acknowledge((onClose) =>
-            errorScreen(
-                error,
-                this.#job,
-                options,
-                this.#ending(onClose),
-                () => {
-                    again = true;
-                    onClose();
-                },
-            ),
+            errorScreen(error, this.#job, next, this.#ending(onClose)),
         );
-        return again;
     }
 
     #ending(onClose: () => void) {
         const backups = this.#overview?.backups ?? [];
-        return { status: this.#status, backups, onClose };
+        return { backups, onClose };
     }
 
-    /** Shows a last screen until a key is pressed, or a signal says that nobody is there. */
+    /** Shows a last screen until a key is pressed, or a signal ends ABR. */
     async #acknowledge(create: (close: () => void) => Screen): Promise<void> {
         const { signal, hasTerminal } = this.interrupt;
         if (signal.aborted || !hasTerminal || this.window.isClosed) return;
@@ -293,7 +243,7 @@ export class TerminalUi implements Ui {
         );
     }
 
-    /** Shows a screen until it's answered. Ctrl+C & signals end the question too. */
+    /** Shows a screen until it's answered. Ctrl+C and signals end the question too. */
     #ask<T>(
         create: (done: (answer: T) => void, cancel: () => void) => Screen,
     ): Promise<T> {
@@ -321,7 +271,7 @@ export class TerminalUi implements Ui {
         if (!this.interrupt.isGuarded || !job) {
             return this.interrupt.trigger('SIGINT');
         }
-        const progress = progressScreen(job, this.#status);
+        const progress = progressScreen(job);
         this.window.show(
             stopScreen(job, progress, (stops) => {
                 this.window.show(progress);
@@ -330,8 +280,8 @@ export class TerminalUi implements Ui {
         );
     }
 
-    /** Keeps the tab's title at how far the job is. */
-    #showShare(): void {
+    /** Shows how far the job is in the tab's title. */
+    #updateTitle(): void {
         const percent = this.#job?.percent ?? null;
         if (percent === null || percent === this.#shownPercent) return;
         this.#shownPercent = percent;
@@ -341,7 +291,7 @@ export class TerminalUi implements Ui {
     }
 
     /** What Appwrite is doing, the same words on every screen. */
-    readonly #status = (): Status => {
+    #status(): Status {
         const job = this.#job;
         if (job && job.state !== 'running') return describeOff(job);
         const good = (text: string): Status => ({
@@ -367,7 +317,7 @@ export class TerminalUi implements Ui {
         return install
             ? good(`${name} is running`)
             : { mark: '●', text: 'Nothing is changed yet', color: 'muted' };
-    };
+    }
 }
 
 function describeOff({ state, stateSince, offSince }: Job): Status {

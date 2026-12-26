@@ -1,25 +1,24 @@
 import { encode } from 'uqr';
-import { formatClock, formatSize } from '../../../format';
-import { curlCommand, linkTo, shareUser } from '../../../share/link';
+import { formatClock, formatSize, plural } from '../../../format';
+import { curlCommand, shareUser } from '../../../share/link';
 import type { Download } from '../../../share/server';
 import type { Share } from '../../../share/share';
-import { plural, tasks } from '../../text';
+import { tasks } from '../../text';
 import { below, wrap, type Canvas, type Rect } from '../canvas';
-import type { Hint, Screen, Status } from '../window';
+import type { Hint, Screen } from '../window';
 
-/** How long a pressed copy key answers in its own hint. */
+/** How long the hint of a copy key confirms that it was pressed. */
 const answerTime = 2000;
 
-/** When the time left stands out. */
+/** The time left from which it stands out. */
 const soon = 2 * 60 * 1000;
 
-/** The link with everything one needs to send it, & who downloads. */
+/** The link with everything to send along, and the downloads. */
 export function shareScreen(
     { file, downloads }: Share,
-    status: () => Status,
     copy: (text: string) => void,
 ): Screen {
-    const link = linkTo(file, 'page');
+    const link = file.url;
     // the white border is part of the code, cameras need it.
     const code = encode(link, { ecc: 'L', border: 4 });
     let isCodeOpen = false;
@@ -36,10 +35,9 @@ export function shareScreen(
 
     return {
         title: tasks.share,
-        status,
         draw(canvas, body) {
             if (isCodeOpen) {
-                // alone, in the whole window but the keys.
+                // in the whole window, only the keys stay.
                 canvas.clear();
                 const x = Math.floor((canvas.width - code.size) / 2);
                 const rows = Math.ceil(code.size / 2);
@@ -47,10 +45,6 @@ export function shareScreen(
                 canvas.qrCode(x, Math.max(0, Math.floor(room / 2)), code.data);
                 return;
             }
-            const last = body.y + body.height - 1;
-            canvas.text(body.x, last, 'SHA-256', { color: 'muted' });
-            canvas.text(body.x + 9, last, file.sha256, { color: 'soft' });
-
             const y = drawAccess(canvas, body, file, link);
             const rest = below(body, y);
             // as tall as its content, but it may grow a bit.
@@ -85,7 +79,7 @@ export function shareScreen(
     };
 }
 
-/** What to send in the order one does it, without frames so that it can be selected. Returns the row after it. */
+/** What to send, in that order. Without frames, so that it can be selected. Returns the row after it. */
 function drawAccess(
     canvas: Canvas,
     { x, y: top, width }: Rect,
@@ -97,7 +91,7 @@ function drawAccess(
     canvas.text(
         x,
         top,
-        file.expired
+        left < 0
             ? 'Expired, running downloads may finish'
             : `Open for ${formatClock(left)}`,
         { bold: true, color: left < soon ? 'warn' : 'text' },
@@ -170,7 +164,7 @@ function drawDownloads(
         );
         return;
     }
-    // the last row tells about those that don't fit.
+    // the last row says how many don't fit.
     const rows =
         downloads.length > inner.height ? inner.height - 1 : inner.height;
     const shown = downloads.slice(-rows);

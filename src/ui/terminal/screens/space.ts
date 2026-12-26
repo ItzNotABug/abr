@@ -1,11 +1,14 @@
-import type { BackupFile } from '../../../archive/library';
+import type { BackupFile } from '../../../archive/backups';
 import type { Shortage } from '../../../docker/disk';
 import { formatSize } from '../../../format';
 import { tasks } from '../../text';
 import { below } from '../canvas';
 import { Choice } from '../choice';
-import { drawBackups, drawFacts, drawOptions } from '../panels';
-import { drawBeside, type Screen, type Status } from '../window';
+import { drawBackups } from '../parts/backups';
+import { drawBeside } from '../parts/beside';
+import { drawFacts } from '../parts/facts';
+import { drawOptions } from '../parts/options';
+import type { Screen } from '../window';
 
 const stop = { label: 'Stop', detail: 'Free some space first.' };
 const goOn = {
@@ -16,19 +19,17 @@ const goOn = {
 /**
  * A backup that may not fit.
  *
- * @param behind the question before, which stays on the left.
+ * @param behind the previous question, which stays on the left.
  */
 export function spaceScreen(
     { need, free }: Shortage,
     backups: BackupFile[],
     behind: Screen | null,
-    status: () => Status,
     onAnswer: (goesOn: boolean) => void,
 ): Screen {
     const choice = new Choice([stop, goOn]);
     return {
         title: tasks.backup,
-        status,
         draw(canvas, body) {
             const rect = drawBeside(canvas, body, behind);
             const isSmall = canvas.size === 'small';
@@ -58,7 +59,7 @@ export function spaceScreen(
                 choice,
             );
 
-            // the next thing one does is to delete one of these.
+            // deleting one of these makes room.
             const lower = below(rect, middle.y + height);
             if (!backups.length || lower.height < 4) return;
             const list = { ...lower, height: Math.min(lower.height, 11) };

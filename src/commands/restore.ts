@@ -1,5 +1,5 @@
 import { appwriteDir } from '../appwrite/compose';
-import { insideOf } from '../appwrite/install';
+import { insideOf, isUnfinished } from '../appwrite/install';
 import type { BackupFile } from '../archive/backups';
 import type { BackupContents } from '../archive/reader';
 import { requireDocker } from '../docker/docker';
@@ -39,7 +39,13 @@ export async function restore(
     await requireDocker();
     await acquireLock();
     // fails early if the Appwrite here belongs to another folder, as checking a backup takes long.
-    const { setup } = await readServer();
+    const { setup, containers, volumes: current } = await readServer();
+    if (yes && current.length && !containers.length && !isUnfinished()) {
+        throw new AbrError(
+            `There are volumes of an Appwrite, but no containers that tell whether it’s the one in ${appwriteDir()}.`,
+            'Start it with "docker compose up -d" first, or restore in a terminal without --yes. Nothing was changed.',
+        );
+    }
 
     const file = await pickBackup(name, 'restore', ui, setup);
     requireOutside(file);

@@ -2,7 +2,7 @@ import type { Setup } from '../../../appwrite/install';
 import type { BackupFile } from '../../../archive/library';
 import { sum } from '../../../backup/backup';
 import { formatShortTime, formatSize } from '../../../format';
-import { ago, tasks, timeSince, volumeLabel } from '../../text';
+import { ago, tasks, timeSince, volumeLabel, type Fact } from '../../text';
 import { below, columns, wrap, type Canvas, type Rect } from '../canvas';
 import { Choice, hasItems } from '../choice';
 import {
@@ -12,7 +12,6 @@ import {
     drawHistory,
     drawHistoryAxis,
     drawNote,
-    type Fact,
 } from '../panels';
 import type { Screen } from '../window';
 

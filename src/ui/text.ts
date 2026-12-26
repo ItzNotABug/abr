@@ -14,6 +14,12 @@ import type { CommandName } from './ui';
 
 /** Wording that every screen shares. */
 
+export interface Fact {
+    label: string;
+    value: string;
+    color?: 'text' | 'soft' | 'warn' | 'good';
+}
+
 export function plural(count: number, noun: string): string {
     return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
@@ -98,7 +104,7 @@ export function lostChanges({ file, removal }: RestorePlan): string | null {
 }
 
 /** What a restore leaves here, as labelled lines. */
-export function keptFacts({
+function keptFacts({
     removal,
     folder,
 }: RestorePlan): [label: string, value: string][] {
@@ -153,37 +159,65 @@ export function describeTarget({ removal }: RestorePlan): string {
     ].join(', ');
 }
 
-/** For {@link Current.isUnsure}. */
-export const unsure =
-    'Nothing tells where this Appwrite was started. Go on only if it’s this folder’s.';
-
-/** What a restore does to this server, as labelled lines. */
-export function removalFacts(
-    plan: RestorePlan,
-): [label: string, value: string][] {
-    const { contents, removal, current } = plan;
-    const facts: [string, string][] = [['Server', describeTarget(plan)]];
-    if (removal.isUnsure) facts.push(['Check', unsure]);
-    if (removal.problem) facts.push(['Problem', removal.problem]);
-    if (removal.volumes.length) {
-        facts.push([
-            'Deleted',
-            `This Appwrite with all its data, ${formatSize(sum(current.values()))}`,
-        ]);
+/** What to know before a restore, the most important first. */
+export function restoreFacts(plan: RestorePlan): Fact[] {
+    const { removal, folder } = plan;
+    const facts: Fact[] = [{ label: 'Replaces', value: describeTarget(plan) }];
+    const warn = (label: string, value: string) =>
+        facts.push({ label, value, color: 'warn' });
+    // see `Current.isUnsure`.
+    if (removal.isUnsure) {
+        warn(
+            'Check',
+            'Nothing tells where this Appwrite was started. Go on only if it’s this folder’s.',
+        );
     }
-    const changes = lostChanges(plan);
-    if (changes)
-        facts.push(['Lost', `Everything since the backup, ${changes}`]);
-    for (const lost of lostForGood(plan)) {
-        facts.push(['', `${lost}, for good. The backup doesn’t have it`]);
+    if (removal.problem) warn('Problem', removal.problem);
+    for (const missing of missingFacts(plan)) warn('Missing', missing);
+    for (const [label, value] of keptFacts(plan)) facts.push({ label, value });
+    if (folder.images.length) {
+        facts.push({
+            label: 'Downloads',
+            value: `${plural(folder.images.length, 'image')} first, Appwrite still runs meanwhile`,
+        });
     }
-    facts.push(...keptFacts(plan));
-    for (const missing of missingFacts(plan)) facts.push(['Missing', missing]);
-    facts.push([
-        'Restored',
-        `${plural(contents.volumes.size, 'volume')} and ${plural(contents.files.length, 'file')}`,
-    ]);
+    facts.push({
+        label: 'Downtime',
+        value: 'Appwrite is off until the restore is done',
+    });
     return facts;
+}
+
+/** What a restore takes away & brings back. The terminal has a table for it. */
+export function changeFacts(plan: RestorePlan): Fact[] {
+    const { contents, removal, current } = plan;
+    const changes = lostChanges(plan);
+    return [
+        ...(removal.volumes.length
+            ? [
+                  {
+                      label: 'Deleted',
+                      value: `This Appwrite with all its data, ${formatSize(sum(current.values()))}`,
+                  },
+              ]
+            : []),
+        ...(changes
+            ? [
+                  {
+                      label: 'Lost',
+                      value: `Everything since the backup, ${changes}`,
+                  },
+              ]
+            : []),
+        ...lostForGood(plan).map((lost) => ({
+            label: '',
+            value: `${lost}, for good. The backup doesn’t have it`,
+        })),
+        {
+            label: 'Restored',
+            value: `${plural(contents.volumes.size, 'volume')} and ${plural(contents.files.length, 'file')}`,
+        },
+    ];
 }
 
 /** Whether encryption lets a backup leave this server. */

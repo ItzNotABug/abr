@@ -2,7 +2,7 @@ import type { BackupFile } from '../../archive/library';
 import { sum } from '../../backup/backup';
 import type { Disk } from '../../docker/disk';
 import { formatShortTime, formatSize } from '../../format';
-import { ago, volumeLabel } from '../text';
+import { ago, volumeLabel, type Fact } from '../text';
 import {
     below,
     wrap,
@@ -17,12 +17,6 @@ import type { Color } from './theme';
 import { drawKey } from './window';
 
 /** What several screens draw inside of their panels. */
-
-export interface Fact {
-    label: string;
-    value: string;
-    color?: Color;
-}
 
 const labelWidth = 12;
 

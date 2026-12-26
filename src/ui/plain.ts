@@ -7,7 +7,7 @@ import type { RestorePlan } from '../restore/restore';
 import { curlCommand, linkTo, shareUser } from '../share/link';
 import type { Download } from '../share/server';
 import type { Share } from '../share/share';
-import { removalFacts } from './text';
+import { changeFacts, restoreFacts } from './text';
 import type {
     BackupChoice,
     CommandName,
@@ -84,7 +84,8 @@ export class PlainUi implements Ui {
     }
 
     async confirmRestore(plan: RestorePlan): Promise<never> {
-        this.#facts(removalFacts(plan));
+        const facts = [...restoreFacts(plan), ...changeFacts(plan)];
+        this.#facts(facts.map(({ label, value }) => [label, value]));
         throw new UsageError(
             'Without a terminal, ABR can’t ask whether to replace Appwrite.',
             'Add --yes if you want that.',

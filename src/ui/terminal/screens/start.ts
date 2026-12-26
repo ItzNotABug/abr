@@ -11,7 +11,14 @@ import { checkSpace } from '../../../backup/space';
 import { backupTypes } from '../../../backup/types';
 import { sum } from '../../../backup/backup';
 import { formatDuration, formatShortTime, formatSize } from '../../../format';
-import { ago, plural, shareable, timeSince, until } from '../../text';
+import {
+    ago,
+    plural,
+    shareable,
+    timeSince,
+    until,
+    type Fact,
+} from '../../text';
 import type { CommandName, Overview } from '../../ui';
 import { columns, length, type Canvas, type Rect } from '../canvas';
 import { Choice, hasItems } from '../choice';
@@ -25,7 +32,6 @@ import {
     drawSizes,
     drawOptions,
     drawVolumes,
-    type Fact,
     type Option,
 } from '../panels';
 import { serverName, type Screen } from '../window';

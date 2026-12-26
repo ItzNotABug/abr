@@ -5,17 +5,16 @@ import type { RestorePlan } from '../../../restore/restore';
 import {
     ago,
     describeTarget,
-    keptFacts,
     lostChanges,
-    missingFacts,
-    unsure,
     plural,
+    restoreFacts,
     tasks,
     volumeLabel,
+    type Fact,
 } from '../../text';
 import { below, clamp, length, type Canvas, type Rect } from '../canvas';
 import { Choice } from '../choice';
-import { countRows, drawContents, drawFacts, type Fact } from '../panels';
+import { countRows, drawContents, drawFacts } from '../panels';
 import type { Color } from '../theme';
 import { serverName, type Screen } from '../window';
 
@@ -304,49 +303,9 @@ function drawTimeLine(
 
 /** What the table can't say. The first ones matter most, as a small window may not have room for all. */
 function listFacts(plan: RestorePlan, saved: BackupFile | null): Fact[] {
-    const { removal, folder } = plan;
-    return [
-        { label: 'Replaces', value: describeTarget(plan) },
-        ...(removal.isUnsure
-            ? [{ label: 'Check', value: unsure, color: 'warn' as const }]
-            : []),
-        ...(removal.problem
-            ? [
-                  {
-                      label: 'Problem',
-                      value: removal.problem,
-                      color: 'warn' as const,
-                  },
-              ]
-            : []),
-        ...(saved?.createdAt
-            ? [
-                  {
-                      label: 'Saved',
-                      value: `✓ This server, ${ago(saved.createdAt)}, ${formatSize(saved.size)}. You can come back to it`,
-                      color: 'good' as const,
-                  },
-              ]
-            : []),
-        ...missingFacts(plan).map((value) => ({
-            label: 'Missing',
-            value,
-            color: 'warn' as const,
-        })),
-        ...keptFacts(plan).map(([label, value]) => ({ label, value })),
-        ...(folder.images.length
-            ? [
-                  {
-                      label: 'Downloads',
-                      value: `${plural(folder.images.length, 'image')} first, Appwrite still runs meanwhile`,
-                  },
-              ]
-            : []),
-        {
-            label: 'Downtime',
-            value: 'Appwrite is off until the restore is done',
-        },
-    ];
+    if (!saved?.createdAt) return restoreFacts(plan);
+    const value = `✓ This server, ${ago(saved.createdAt)}, ${formatSize(saved.size)}. You can come back to it`;
+    return [{ label: 'Saved', value, color: 'good' }, ...restoreFacts(plan)];
 }
 
 /** On an empty server nothing is lost, so it's only about the backup. */
@@ -365,7 +324,7 @@ function drawPutBack(canvas: Canvas, rect: Rect, plan: RestorePlan): number {
             value: `${version ? `Appwrite ${version}, ` : ''}${file.createdAt ? `${formatShortTime(file.createdAt).trim()}, ${ago(file.createdAt)}` : file.name}`,
         },
         { label: 'Goes to', value: describeTarget(plan) },
-        ...listFacts(plan, null).filter(({ label }) =>
+        ...restoreFacts(plan).filter(({ label }) =>
             ['Missing', 'Downloads'].includes(label),
         ),
     ]);

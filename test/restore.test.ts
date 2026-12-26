@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import {
+    afterAll,
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    test,
+} from 'bun:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -26,12 +34,18 @@ const before = { dir: process.cwd(), path: process.env.PATH };
 let root: string;
 let server: string;
 
+// one for all tests, as macOS takes up to two seconds for the first start of a new program.
+beforeAll(() => {
+    server = fs.mkdtempSync(path.join(os.tmpdir(), 'abr-docker-'));
+    fs.writeFileSync(path.join(server, 'docker'), fakeDocker, { mode: 0o755 });
+});
+afterAll(() => fs.rmSync(server, { recursive: true }));
+
 beforeEach(() => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'abr-')));
-    server = path.join(root, 'server');
     fs.mkdirSync(path.join(root, 'here'));
-    fs.mkdirSync(server);
-    fs.writeFileSync(path.join(server, 'docker'), fakeDocker, { mode: 0o755 });
+    fs.rmSync(path.join(server, 'config'), { force: true });
+    fs.rmSync(path.join(server, 'variables'), { force: true });
     answer({ containers: [], volumes: [], images: [] });
     process.chdir(path.join(root, 'here'));
     process.env.PATH = `${server}:${before.path}`;

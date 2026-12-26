@@ -129,7 +129,7 @@ export async function createBackup({
             if (type === 'semi-hot') {
                 progress.appwrite('paused');
                 await stack.pause();
-                // the quicker one, nobody can notice that it blocks Redis.
+                // blocks Redis, but nothing needs it now, and it's quicker than `bgsave`.
                 await save('save');
             } else {
                 progress.appwrite('stopped');

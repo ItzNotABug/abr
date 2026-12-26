@@ -137,8 +137,8 @@ export async function restoreBackup(
 }
 
 /**
- * Clears Appwrite's cache, which is in Redis next to the queue. A backup has Redis from another moment than the databases,
- * and Appwrite believes its cache for a day, e.g. that a new file doesn't exist.
+ * Clears Appwrite's cache, which is in Redis next to the queue. A hot backup copies Redis later than the databases, so
+ * the two don't match, and Appwrite trusts its cache for a day, e.g. that a file doesn't exist.
  */
 async function clearCache(progress: Progress): Promise<void> {
     const script = `while redis-cli ping 2>&1 | grep -qE 'refused|LOADING'; do sleep 0.1; done
@@ -154,7 +154,7 @@ until cursor == '0'" 0`;
         await compose(['exec', '-T', 'redis', 'sh', '-c', script]);
     } catch (error) {
         progress.warn(
-            `Appwrite’s cache could not be cleared, so it may show some documents as they were just before or after the backup, for up to a day: ${describe(error).message}`,
+            `Appwrite’s cache could not be cleared, so for up to a day it may show wrong versions of some documents: ${describe(error).message}`,
         );
     }
 }

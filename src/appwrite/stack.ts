@@ -116,6 +116,10 @@ export function pausedServices(): Promise<string[]> {
     return list('paused');
 }
 
+export async function isRunning(service: string): Promise<boolean> {
+    return (await list('running')).includes(service);
+}
+
 async function list(...states: string[]): Promise<string[]> {
     const services = await compose([
         'ps',

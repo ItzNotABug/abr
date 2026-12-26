@@ -1,6 +1,11 @@
 import { appwriteDir, compose } from '../appwrite/compose';
 import type { Install } from '../appwrite/install';
-import { pausedServices, Stack, waitUntilUp } from '../appwrite/stack';
+import {
+    isRunning,
+    pausedServices,
+    Stack,
+    waitUntilUp,
+} from '../appwrite/stack';
 import { redisVolume } from '../appwrite/volumes';
 import {
     describeBackup,
@@ -93,6 +98,8 @@ export async function createBackup({
     try {
         const save = async (command: 'save' | 'bgsave') => {
             if (!sizes.has(redisVolume)) return;
+            // it saved everything when it stopped.
+            if (!(await isRunning('redis'))) return;
             // if ABR is stopped meanwhile, only a `bgsave` goes on and can still fail.
             isRedisFine = command === 'save';
             isRedisFine = await saveRedis(command, progress, signal);

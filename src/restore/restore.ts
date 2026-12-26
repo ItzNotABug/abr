@@ -307,10 +307,8 @@ function requireSpace(
     const freed = Math.sumPrecise(removed.values());
     const archive = Math.sumPrecise(volumes.values());
     const loaded = dumps.map(
-        ({ volume, loadSpace }) =>
-            loadSpace +
-            (details?.volumes[volume] ??
-                (volumes.get(volume) ?? 0) * dumpGrowth),
+        ({ volume }) =>
+            details?.volumes[volume] ?? (volumes.get(volume) ?? 0) * dumpGrowth,
     );
     const shortage = findShortage([
         [

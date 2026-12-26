@@ -62,20 +62,8 @@ describe('reading a backup', () => {
         expect(contents.files).toEqual(['.env', 'docker-compose.yml']);
     });
 
-    test('with dumps of several files', () => {
-        const contents = read([
-            ...files,
-            `${mariadb}/`,
-            `${mariadb}/mariadb.dump/`,
-            `${mariadb}/mariadb.dump/first.sql.zst`,
-            `${mariadb}/mariadb.dump/complete`,
-            `${mariadb}/mariadb.dump/.my-healthcheck.cnf`,
-        ]);
-        expect(contents.dumps.map(({ id }) => id)).toEqual(['mariadb']);
-    });
-
     test('with a dump that isn’t complete', () => {
-        const dump = `${mariadb}/mariadb.dump/first.sql.zst`;
+        const dump = 'backup/appwrite_appwrite-mongodb/mongodb.dump/oplog.bson';
         expect(() => read([...files, dump])).toThrow('dump is incomplete');
     });
 

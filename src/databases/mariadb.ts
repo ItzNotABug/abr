@@ -2,7 +2,6 @@ import { volumeName } from '../appwrite/volumes';
 import { AbrError } from '../errors';
 import {
     DatabaseEngine,
-    type InstalledDatabase,
     type LiveDatabase,
     type Snapshot,
     type CopyOptions,
@@ -22,12 +21,8 @@ export class MariaDB extends DatabaseEngine {
     readonly volume = volumeName('appwrite-mariadb');
     readonly dataDir = '/var/lib/mysql';
     readonly method = 'copy';
-    /** From ABR 0.2.0-beta.1, which had to insert every row again. */
-    override readonly dump = 'mariadb.dump';
     // a whole copy, compressed only in the backup.
     override readonly dumpShare = 1;
-    // the log of the temporary server.
-    override readonly loadSpace = 512 * 1024 * 1024;
 
     protected async take(
         live: LiveDatabase,
@@ -78,60 +73,5 @@ chown -R mysql:mysql /snapshot`,
                 return Boolean(total);
             },
         });
-    }
-
-    /**
-     * Loads an old dump with a temporary server that never waits for the disk. If that fails, the restore is run again.
-     * None of its settings stay, Appwrite's own server starts after it was shut down cleanly.
-     */
-    override async loadDump(
-        { service }: InstalledDatabase,
-        options: CopyOptions,
-    ): Promise<void> {
-        let loaded = 0;
-        await this.runInstead(
-            service,
-            `export socket=/tmp/abr.sock
-fail() { tail -n 20 "$1" >&2; exit 1; }
-cd ${this.dataDir}
-chown mysql:mysql .
-mariadb-install-db --user=mysql --datadir="$PWD" --skip-test-db > /tmp/install.log 2>&1 || fail /tmp/install.log
-# The dump's users only count from the last part on, until then the new root needs no password.
-# --skip-grant-tables would do too, but refuses events.
-# Appwrite is off, so half of the free memory can speed this up.
-memory=$(awk '/^MemAvailable/ { print int($2 / 2) }' /proc/meminfo)
-# but not more than half of the service's own limit, if it has one.
-limit=$(cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null | head -n 1 || true)
-case "$limit" in ''|max) ;; *) [ $((limit / 2048)) -ge "$memory" ] || memory=$((limit / 2048)) ;; esac
-mariadbd --user=mysql --datadir="$PWD" --socket=$socket --skip-networking --innodb-buffer-pool-size="\${memory}K" --max-allowed-packet=1G --innodb-log-file-size=512M --innodb-flush-log-at-trx-commit=0 --innodb-doublewrite=0 --innodb-flush-method=nosync > /tmp/server.log 2>&1 &
-server=$!
-until mariadb --socket=$socket -e 'SELECT 1' > /dev/null 2>&1; do
-  kill -0 $server 2>/dev/null || fail /tmp/server.log
-  sleep 0.2
-done
-cd ${this.dump}
-export total=$(cat *.zst | wc -c)
-load() { zstd -dcq "$1" | mariadb --socket=$socket --max-allowed-packet=1G && echo "@$(stat -c %s "$1") $total" >&2; }
-export -f load
-load first.sql.zst
-# the largest first, so that none is left alone at the end. 255 stops the others.
-find . -name 'tables-*.zst' -printf '%s %f\\n' | sort -rn | cut -d' ' -f2 | xargs -r -P "$(nproc)" -I{} bash -o pipefail -c 'load {} || exit 255'
-load last.sql.zst
-kill $server
-wait $server || fail /tmp/server.log
-for file in ${extraFiles}; do
-  [ ! -f "$file" ] || mv "$file" ..
-done
-cd ..
-rm -r ${this.dump}
-sync -f .`,
-            options,
-            (line) => {
-                const [, bytes, total] = /^@(\d+) (\d+)$/.exec(line) ?? [];
-                loaded += Number(bytes ?? 0);
-                if (total) options.onProgress(loaded / Number(total));
-                return Boolean(total);
-            },
-        );
     }
 }

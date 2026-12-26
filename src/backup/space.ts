@@ -14,7 +14,11 @@ export function checkSpace(
 ): Shortage | null {
     const shares = new Map(
         databases
-            .filter(({ engine }) => engine.dump && type.interruption === 'none')
+            .filter(
+                ({ engine }) =>
+                    engine.method !== 'snapshot' &&
+                    type.interruption === 'none',
+            )
             .map(({ engine }) => [engine.volume, engine.dumpShare]),
     );
     const inDumps = [...sizes].map(

@@ -67,8 +67,6 @@ export abstract class DatabaseEngine {
     abstract readonly method: 'snapshot' | 'copy' | 'dump';
     /** The most a dump or copy usually takes of its database's size on the disk, to tell whether a backup fits. */
     readonly dumpShare: number = 0.25;
-    /** The bytes that loading the dump takes on the disk for a while, besides the data. */
-    readonly loadSpace: number = 0;
     /** The file that ABR before 0.2 wrote instead, which still has to load. */
     readonly oldDump: string | null = null;
 

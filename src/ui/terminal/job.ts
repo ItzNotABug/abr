@@ -1,4 +1,3 @@
-import { sum } from '../../backup/backup';
 import { formatSize } from '../../format';
 import type { AppwriteState, Progress } from '../../progress';
 import { volumeLabel } from '../text';
@@ -83,8 +82,12 @@ export class Job implements Progress {
     #add(volumes: string[]): { done: number; total: number } {
         if (this.sizes.size === 0) return this.#part ?? { done: 0, total: 0 };
         return {
-            done: sum(volumes.map((name) => this.done.get(name) ?? 0)),
-            total: sum(volumes.map((name) => this.sizes.get(name) ?? 0)),
+            done: Math.sumPrecise(
+                volumes.map((name) => this.done.get(name) ?? 0),
+            ),
+            total: Math.sumPrecise(
+                volumes.map((name) => this.sizes.get(name) ?? 0),
+            ),
         };
     }
 
@@ -96,7 +99,7 @@ export class Job implements Progress {
     /** Bytes per second. */
     get speed(): number {
         const last = this.speeds.slice(-speedSpan);
-        return last.length ? sum(last) / last.length : 0;
+        return last.length ? Math.sumPrecise(last) / last.length : 0;
     }
 
     plan(names: string[]): void {

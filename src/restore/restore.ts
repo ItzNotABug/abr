@@ -7,7 +7,6 @@ import {
     readBackup,
     type BackupContents,
 } from '../archive/reader';
-import { sum } from '../backup/backup';
 import type { InstalledDatabase } from '../databases';
 import { findShortage, measure } from '../docker/disk';
 import { docker, requireImage } from '../docker/docker';
@@ -329,8 +328,8 @@ async function requireSpace(
         removal.volumes.map(({ name }) => name),
         backupsDir(),
     );
-    const freed = sum(sizes.values());
-    const archive = sum(volumes.values());
+    const freed = Math.sumPrecise(sizes.values());
+    const archive = Math.sumPrecise(volumes.values());
     const loaded = dumps.map(
         ({ volume, loadSpace }) =>
             loadSpace +
@@ -338,7 +337,10 @@ async function requireSpace(
                 (volumes.get(volume) ?? 0) * dumpGrowth),
     );
     const shortage = findShortage([
-        [{ ...disk, free: disk.free + freed }, archive + sum(loaded)],
+        [
+            { ...disk, free: disk.free + freed },
+            archive + Math.sumPrecise(loaded),
+        ],
     ]);
     if (shortage) {
         throw new AbrError(

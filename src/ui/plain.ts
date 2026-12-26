@@ -1,4 +1,3 @@
-import { sum } from '../backup/backup';
 import { backupTypes } from '../backup/types';
 import type { Shortage } from '../docker/disk';
 import { describe, UsageError } from '../errors';
@@ -116,12 +115,12 @@ export class PlainUi implements Ui {
     volumes(sizes: Map<string, number>, estimated: Set<string>): void {
         this.#moved.clear();
         this.#hasEstimates = estimated.size > 0;
-        this.#total = sum(sizes.values());
+        this.#total = Math.sumPrecise(sizes.values());
     }
 
     moved(volume: string, bytes: number): void {
         this.#moved.set(volume, bytes);
-        this.amount(sum(this.#moved.values()), this.#total);
+        this.amount(Math.sumPrecise(this.#moved.values()), this.#total);
     }
 
     // the steps say it already.

@@ -9,7 +9,6 @@ import {
 } from '../../../backup/schedule';
 import { checkSpace } from '../../../backup/space';
 import { backupType } from '../../../backup/types';
-import { sum } from '../../../backup/backup';
 import { formatDuration, formatSize } from '../../../format';
 import { ago, plural, shareable, until, type Fact } from '../../text';
 import type { CommandName, Overview } from '../../ui';
@@ -345,7 +344,7 @@ const drawPreview: Record<CommandName, Preview> = {
         const { volumes, databases } = install;
         const isSmall = canvas.size === 'small';
         const isLarge = canvas.size === 'large';
-        const bytes = measure && sum(measure.sizes.values());
+        const bytes = measure && Math.sumPrecise(measure.sizes.values());
         drawVolumes(
             canvas,
             canvas.panel(upper, 'What gets saved', {

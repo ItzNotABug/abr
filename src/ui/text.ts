@@ -6,7 +6,6 @@ import {
     project,
 } from '../appwrite/volumes';
 import { lacksFiles, type BackupFile } from '../archive/library';
-import { sum } from '../backup/backup';
 import { engines } from '../databases';
 import { formatSize } from '../format';
 import type { RestorePlan } from '../restore/restore';
@@ -197,7 +196,7 @@ export function changeFacts(plan: RestorePlan): Fact[] {
             ? [
                   {
                       label: 'Deleted',
-                      value: `This Appwrite with all its data, ${formatSize(sum(current.values()))}`,
+                      value: `This Appwrite with all its data, ${formatSize(Math.sumPrecise(current.values()))}`,
                   },
               ]
             : []),

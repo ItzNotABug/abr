@@ -1,4 +1,3 @@
-import { sum } from '../../../backup/backup';
 import { estimateBackup, type Estimate } from '../../../backup/estimate';
 import { checkSpace } from '../../../backup/space';
 import { backupTypes, type BackupType } from '../../../backup/types';
@@ -98,7 +97,7 @@ function drawTimes(
     const inner = canvas.panel(rect, 'Appwrite during the backup', {
         right: canvas.size === 'small' ? undefined : 'estimated',
     });
-    const bytes = measure && sum(measure.sizes.values());
+    const bytes = measure && Math.sumPrecise(measure.sizes.values());
     const estimates = backupTypes.map((type) => ({
         type,
         estimate: estimateBackup(type, backups, bytes),
@@ -162,7 +161,7 @@ function drawThisBackup(
     { type, encrypt }: BackupChoice,
 ): void {
     const inner = canvas.panel(rect, 'This backup');
-    const bytes = measure && sum(measure.sizes.values());
+    const bytes = measure && Math.sumPrecise(measure.sizes.values());
     const estimate = estimateBackup(type, backups, bytes);
     const shortage =
         install && measure && checkSpace(measure, install.databases, type);

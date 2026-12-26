@@ -211,7 +211,7 @@ export async function createBackup({
         for (const [volume, size] of sizes) progress.moved(volume, size);
         writing = {
             // since nothing had to wait for a copy anymore.
-            bytes: sum(inFile.values()) - rest.position,
+            bytes: Math.sumPrecise(inFile.values()) - rest.position,
             duration: Date.now() - rest.since,
         };
         requireUnchanged(changed, install.databases, snapshots);
@@ -464,10 +464,4 @@ function warnLeft(volumes: string[], progress: Progress): void {
             `A copy of the database could not be removed. Remove it with "docker volume rm ${volumes.join(' ')}".`,
         );
     }
-}
-
-export function sum(numbers: Iterable<number>): number {
-    let total = 0;
-    for (const number of numbers) total += number;
-    return total;
 }

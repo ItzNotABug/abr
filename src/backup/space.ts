@@ -1,6 +1,5 @@
 import type { InstalledDatabase } from '../databases';
 import { findShortage, type Measure, type Shortage } from '../docker/disk';
-import { sum } from './backup';
 import type { BackupType } from './types';
 
 /**
@@ -27,7 +26,7 @@ export function checkSpace(
         return size * (share ? Math.min(0.5, share) : 1);
     });
     return findShortage([
-        [docker, sum(inDumps)],
-        [folder, sum(inFile)],
+        [docker, Math.sumPrecise(inDumps)],
+        [folder, Math.sumPrecise(inFile)],
     ]);
 }

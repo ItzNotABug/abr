@@ -1,5 +1,4 @@
 import type { BackupFile } from '../../archive/library';
-import { sum } from '../../backup/backup';
 import type { Disk } from '../../docker/disk';
 import { formatShortTime, formatSize } from '../../format';
 import { ago, volumeLabel, type Fact } from '../text';
@@ -42,7 +41,7 @@ export function drawFacts(canvas: Canvas, rect: Rect, facts: Fact[]): number {
 
 /** The rows that {@link drawFacts} needs. */
 export function countRows(facts: Fact[], width: number): number {
-    return sum(
+    return Math.sumPrecise(
         facts.map(({ value }) => wrap(value, width - labelWidth).length),
     );
 }
@@ -244,7 +243,7 @@ export function drawVolumes(
     }
     const alone = sorted.slice(0, sorted.length > height ? height - 1 : height);
     const rest = sorted.slice(alone.length);
-    const total = sum(sorted.map(size)) || 1;
+    const total = Math.sumPrecise(sorted.map(size)) || 1;
     const largest = size(sorted[0] ?? '') || 1;
     const growthWidth = canvas.size === 'large' ? 12 : 0;
     const barWidth = Math.min(width - 28 - growthWidth, 40);
@@ -276,7 +275,7 @@ export function drawVolumes(
         draw(
             y + alone.length,
             `${rest.length} more`,
-            sum(rest.map(size)),
+            Math.sumPrecise(rest.map(size)),
             'other',
         );
     }

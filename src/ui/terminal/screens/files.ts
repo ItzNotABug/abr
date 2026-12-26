@@ -1,6 +1,5 @@
 import type { Setup } from '../../../appwrite/install';
 import type { BackupFile } from '../../../archive/library';
-import { sum } from '../../../backup/backup';
 import { formatShortTime, formatSize } from '../../../format';
 import { ago, tasks, timeSince, volumeLabel, type Fact } from '../../text';
 import { below, columns, wrap, type Canvas, type Rect } from '../canvas';
@@ -96,7 +95,7 @@ export function drawFile(
         canvas.text(
             inner.x,
             y + 1,
-            `${formatSize(size)} file, ${formatSize(sum(sizes))} of data`,
+            `${formatSize(size)} file, ${formatSize(Math.sumPrecise(sizes))} of data`,
             { color: 'muted', max: inner.width },
         );
         const isSmall = canvas.size === 'small';

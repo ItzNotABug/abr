@@ -1,5 +1,4 @@
 import { buildsVolume, volumeName } from '../../appwrite/volumes';
-import { sum } from '../../backup/backup';
 import { engines } from '../../databases';
 import { formatSize } from '../../format';
 import { volumeLabel } from '../text';
@@ -49,7 +48,7 @@ function group(
         {
             volumes: rest.map(([volume]) => volume),
             label: own ? `${rest.length} more` : `${rest.length} volumes`,
-            size: sum(rest.map(([, size]) => size)),
+            size: Math.sumPrecise(rest.map(([, size]) => size)),
         },
     ];
 }
@@ -67,7 +66,7 @@ function place(blocks: Omit<Block, keyof Rect>[], rect: Rect): Block[] {
     if (!first) return [];
     if (blocks.length === 1) return [{ ...first, ...rect }];
 
-    const total = sum(blocks.map(({ size }) => size)) || 1;
+    const total = Math.sumPrecise(blocks.map(({ size }) => size)) || 1;
     let count = 0;
     let before = 0;
     do before += blocks[count++]?.size ?? 0;
@@ -158,7 +157,9 @@ export function drawMovingMap(
 ): void {
     for (const block of layOutMap(sizes, rect)) {
         const { x, y, width, height, label, size } = block;
-        const done = sum(block.volumes.map((volume) => moved.get(volume) ?? 0));
+        const done = Math.sumPrecise(
+            block.volumes.map((volume) => moved.get(volume) ?? 0),
+        );
         const isDone = done >= size;
         const isMoving = done > 0 && !isDone;
         const on: Color = isDone ? 'done' : 'raised';

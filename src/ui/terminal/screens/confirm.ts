@@ -1,5 +1,4 @@
 import type { BackupFile } from '../../../archive/library';
-import { sum } from '../../../backup/backup';
 import { formatShortTime, formatSize } from '../../../format';
 import type { RestorePlan } from '../../../restore/restore';
 import {
@@ -212,7 +211,7 @@ function listChanges(
     const alone = volumes.slice(0, own);
     const rest = volumes.slice(own);
     const total = (all: typeof volumes, side: 'now' | 'then') =>
-        formatSize(sum(all.map((volume) => volume[side] ?? 0)));
+        formatSize(Math.sumPrecise(all.map((volume) => volume[side] ?? 0)));
     return [
         ...alone.map(({ name, now, then }) => ({
             label: volumeLabel(name),
@@ -305,7 +304,7 @@ function drawPutBack(canvas: Canvas, rect: Rect, plan: RestorePlan): number {
     const isSmall = canvas.size === 'small';
     const height = isSmall ? 10 : 14;
     const inner = canvas.panel({ ...rect, height }, 'What gets put back', {
-        right: `${formatSize(sum(contents.volumes.values()))} in ${plural(contents.volumes.size, 'volume')}`,
+        right: `${formatSize(Math.sumPrecise(contents.volumes.values()))} in ${plural(contents.volumes.size, 'volume')}`,
     });
     drawContents(canvas, inner, contents.volumes);
     const version = file.details?.appwrite;

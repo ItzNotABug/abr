@@ -4,7 +4,6 @@ import {
     runTimes,
     type DailyBackup,
 } from '../../../backup/schedule';
-import { sum } from '../../../backup/backup';
 import { estimateBackup } from '../../../backup/estimate';
 import { backupType, backupTypes } from '../../../backup/types';
 import { formatDuration, formatSize } from '../../../format';
@@ -125,7 +124,7 @@ export function drawDay(
     const title = schedule ? 'Every day' : 'Not on yet';
     const inner = canvas.panel(rect, title, { right: timeZone });
     canvas.large(inner.x, inner.y, daily, 'accent');
-    const bytes = measure && sum(measure.sizes.values());
+    const bytes = measure && Math.sumPrecise(measure.sizes.values());
     const estimate = estimateBackup(backupType(plan.type), backups, bytes);
     drawFacts(canvas, below(inner, inner.y + 4), [
         { label: 'Next', value: until(runTimes(daily).next), color: 'text' },

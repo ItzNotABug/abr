@@ -371,7 +371,7 @@ describe('the folder from a backup', () => {
         const dir = stage(['init.sh']);
         fs.writeFileSync(
             path.join(dir, 'docker-compose.yml'),
-            '- /root/appwrite/init.sh:/a\n- /mnt/root/appwrite/init.sh:/b\n',
+            '- /root/appwrite/init.sh:/a\n- ./sub/appwrite/init.sh:/b\n',
         );
         // like Compose, from what the file says.
         fs.writeFileSync(
@@ -384,13 +384,13 @@ describe('the folder from a backup', () => {
         compose({ services: { appwrite: { volumes: [mount('SOURCE')] } } });
         const { formerDir } = await checkFolder(
             dir,
-            contents(['appwrite_appwrite-mariadb']),
+            contents(['appwrite_appwrite-mariadb'], ['init.sh']),
         );
         expect(formerDir).toBe('/root/appwrite');
         expect(
             fs.readFileSync(path.join(dir, 'docker-compose.yml'), 'utf8'),
         ).toBe(
-            `- ${path.resolve('appwrite')}/init.sh:/a\n- /mnt/root/appwrite/init.sh:/b\n`,
+            `- ${path.resolve('appwrite')}/init.sh:/a\n- ./sub/appwrite/init.sh:/b\n`,
         );
     });
 

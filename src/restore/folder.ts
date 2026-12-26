@@ -2,7 +2,6 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
     appwriteDir,
-    composeFiles,
     readCompose,
     type ComposeConfig,
 } from '../appwrite/compose';
@@ -85,39 +84,35 @@ export async function checkFolder(
     dir: string,
     contents: BackupContents,
 ): Promise<NewFolder> {
-    const named = composeFiles(dir).map((file) => path.resolve(dir, file));
-    const missing = new Set(named.filter((file) => !fs.existsSync(file)));
-    const config = await readNewCompose(
-        dir,
-        named.filter((file) => !missing.has(file)),
-        missing,
-    );
-    if (config && config.name !== project) {
+    const formerDir = fixPaths(dir, contents.files);
+    const config = await readNewCompose(dir);
+    if (config.name !== project) {
         throw new AbrError(
             `This backup would start as the Compose project ${config.name}, but ABR only restores the default project, ${project}.`,
             'The name comes from COMPOSE_PROJECT_NAME, in this shell or in the backup’s .env, or from its Compose file. Nothing was changed.',
         );
     }
 
-    const services = Object.entries(config?.services ?? {});
-    const images = new Set<string>();
     const needed = new Set<string>();
-    for (const [name, { image, build, volumes = [] }] of services) {
+    const images = new Set<string>();
+    for (const [name, service] of Object.entries(config.services)) {
+        const { image, build, volumes = [] } = service;
         for (const { type, source } of volumes) {
             if (type === 'bind' && source) needed.add(source);
         }
-        if (await hasImage(image ?? `${project}-${name}`)) continue;
-        if (image && !build) images.add(image);
-        // a folder, it can be a web address too.
-        else if (build?.context?.startsWith('/')) needed.add(build.context);
-    }
-
-    const formerDir = findFormerDir(dir, needed);
-    if (formerDir && renameFormerDir(dir, formerDir)) {
-        return { ...(await checkFolder(dir, contents)), formerDir };
+        if (!build) {
+            if (image) images.add(image);
+        } else if (
+            // a folder, it can be a web address too.
+            build.context?.startsWith('/') &&
+            !(await hasImage(image ?? `${project}-${name}`))
+        ) {
+            needed.add(build.context);
+        }
     }
 
     const moved = new Set<string>();
+    const missing: string[] = [];
     for (const source of needed) {
         // Compose resolved the paths, those with the folder's full name still mean the current one.
         const name = insideOf(dir, source) ?? insideOf(appwriteDir(), source);
@@ -127,60 +122,50 @@ export async function checkFolder(
         if (name && fs.existsSync(path.join(appwriteDir(), name))) {
             moved.add(name);
         } else {
-            missing.add(source);
+            missing.push(name ?? source);
         }
     }
-    if (missing.size || !config) throw incomplete(dir, [...missing]);
+    if (missing.length) throw incomplete(missing);
 
     return {
         databases: findDatabases(config, dir, contents),
-        images: [...images],
+        images: await findMissing([...images]),
         // a folder brings along what's inside of it.
         moved: [...moved].filter(
             (name) => ![...moved].some((other) => name.startsWith(`${other}/`)),
         ),
-        formerDir: null,
+        formerDir,
     };
 }
 
-/**
- * The install's folder on the server that the backup is from, if the Compose files still name it. Appwrite's installer
- * writes the full path of some files.
- */
-function findFormerDir(dir: string, needed: Set<string>): string | null {
-    for (const source of needed) {
-        const isHere =
-            insideOf(dir, source) !== null ||
-            insideOf(appwriteDir(), source) !== null;
-        const former = path.dirname(source);
-        if (
-            !isHere &&
-            path.basename(former) === path.basename(appwriteDir()) &&
-            fs.existsSync(path.join(dir, path.basename(source)))
-        ) {
-            return former;
-        }
-    }
-    return null;
+async function findMissing(images: string[]): Promise<string[]> {
+    const isHere = await Promise.all(images.map(hasImage));
+    return images.filter((_, i) => !isHere[i]);
 }
 
-/** Lets the Compose files name this server's folder. `false` if none of them had the former one in it. */
-function renameFormerDir(dir: string, former: string): boolean {
-    // not as a part of a longer path.
+/**
+ * Appwrite's installer writes the full path of some files into the Compose file, e.g. `/root/appwrite/mongo-init.js`.
+ * Lets those of the backup's files name this server's folder.
+ *
+ * @returns the folder that they named before, `null` if it's this one.
+ */
+function fixPaths(dir: string, files: string[]): string | null {
+    const names = files.map((name) => RegExp.escape(name)).join('|');
     const pattern = new RegExp(
-        `(?<![\\w./-])${RegExp.escape(former)}(?=/)`,
+        `(?<=[\\s'"])(?:/[^\\s:'"]*)?/appwrite(?=/(?:${names})\\b)`,
         'g',
     );
-    let isChanged = false;
-    for (const name of filesIn(dir).filter((file) => /\.ya?ml$/.test(file))) {
+    let former: string | null = null;
+    for (const name of filesIn(dir).filter((name) => /\.ya?ml$/.test(name))) {
         const file = path.join(dir, name);
         const text = fs.readFileSync(file, 'utf8');
-        const renamed = text.replace(pattern, () => appwriteDir());
-        if (renamed === text) continue;
-        fs.writeFileSync(file, renamed);
-        isChanged = true;
+        const fixed = text.replace(pattern, (found) => {
+            if (found !== appwriteDir()) former = found;
+            return appwriteDir();
+        });
+        if (fixed !== text) fs.writeFileSync(file, fixed);
     }
-    return isChanged;
+    return former;
 }
 
 function isFolder(target: string): boolean {
@@ -212,25 +197,13 @@ function findDatabases(
     });
 }
 
-/** Reads the new folder with the Compose files that are there, so that all that's missing is named at once. */
-async function readNewCompose(
-    dir: string,
-    files: string[],
-    missing: Set<string>,
-): Promise<ComposeConfig | null> {
-    const env: Record<string, string> = missing.size
-        ? { COMPOSE_FILE: files.join(':'), COMPOSE_PATH_SEPARATOR: ':' }
-        : {};
+async function readNewCompose(dir: string): Promise<ComposeConfig> {
     try {
-        const config = await readCompose(dir, env);
+        const config = await readCompose(dir);
         if (config.name !== newDirProject) return config;
-        return await readCompose(dir, {
-            ...env,
-            COMPOSE_PROJECT_NAME: project,
-        });
+        return await readCompose(dir, { COMPOSE_PROJECT_NAME: project });
     } catch (error) {
         if (!(error instanceof DockerError)) throw error;
-        if (missing.size) return null;
         throw new AbrError(
             `Compose can’t read the backup’s files: ${error.message.replaceAll(dir, appwriteDir())}`,
             `If a file is missing, put it into ${appwriteDir()} and try again, ABR takes it from there. Nothing was changed.`,
@@ -239,16 +212,10 @@ async function readNewCompose(
     }
 }
 
-function incomplete(dir: string, missing: string[]): AbrError {
-    const names = missing.map((file) => insideOf(dir, file) ?? file);
-    const them = names.length === 1 ? 'it' : 'them';
+function incomplete(missing: string[]): AbrError {
     return new AbrError(
-        `Appwrite can’t start without ${names.join(', ')}, and the backup doesn’t have ${them}.`,
-        `Put ${them} into ${appwriteDir()} and try again, ABR takes ${them} from there. ${
-            names.some((name) => path.isAbsolute(name))
-                ? 'Those with a full path belong right there. '
-                : ''
-        }Nothing was changed.`,
+        `Appwrite can’t start without ${missing.join(', ')}, and the backup doesn’t have that.`,
+        `Put it into ${appwriteDir()}, or right there if it’s a full path, then try again. Nothing was changed.`,
     );
 }
 

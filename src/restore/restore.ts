@@ -1,9 +1,9 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { appwriteDir } from '../appwrite/compose';
+import { appwriteDir, compose } from '../appwrite/compose';
 import { isUnfinished, unfinishedMark } from '../appwrite/install';
 import { startAppwrite, waitUntilUp } from '../appwrite/stack';
-import { composeKey, project } from '../appwrite/volumes';
+import { composeKey, project, redisVolume } from '../appwrite/volumes';
 import { extractVolumes } from '../archive/reader';
 import type { InstalledDatabase } from '../databases';
 import { docker, requireImage } from '../docker/docker';
@@ -121,6 +121,7 @@ export async function restoreBackup(
 
     progress.next();
     progress.appwrite('starting');
+    if (volumes.has(redisVolume)) await clearCache(progress);
     try {
         await startAppwrite();
     } catch (error) {
@@ -133,6 +134,29 @@ export async function restoreBackup(
     const isUp = await waitUntilUp(interrupt.signal);
     if (isUp) progress.appwrite('running');
     return { oldFolder, downtime: Date.now() - startedAt, isUp };
+}
+
+/**
+ * Clears Appwrite's cache, which is in Redis next to the queue. A backup has Redis from another moment than the databases,
+ * and Appwrite believes its cache for a day, e.g. that a new file doesn't exist.
+ */
+async function clearCache(progress: Progress): Promise<void> {
+    const script = `while redis-cli ping 2>&1 | grep -qE 'refused|LOADING'; do sleep 0.1; done
+redis-cli -e eval "
+local cursor = '0'
+repeat
+    local found = redis.call('SCAN', cursor, 'MATCH', '*cache-*:collection:*', 'COUNT', 1000)
+    cursor = found[1]
+    if #found[2] > 0 then redis.call('UNLINK', unpack(found[2])) end
+until cursor == '0'" 0`;
+    try {
+        await compose(['up', '-d', 'redis']);
+        await compose(['exec', '-T', 'redis', 'sh', '-c', script]);
+    } catch (error) {
+        progress.warn(
+            `Appwrite’s cache could not be cleared, so it may show some documents as they were just before or after the backup, for up to a day: ${describe(error).message}`,
+        );
+    }
 }
 
 /**

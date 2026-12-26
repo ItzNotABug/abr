@@ -12,14 +12,15 @@ import {
     removePartial,
     removePartialNow,
     writeArchive,
+    type Source,
 } from '../archive/writer';
 import { appwriteDir, compose } from '../appwrite/compose';
-import type { InstalledDatabase, LiveDatabase, Snapshot } from '../databases';
+import type { InstalledDatabase, LiveDatabase } from '../databases';
 import type { Measure } from '../docker/disk';
 import { Temporary } from '../docker/temporary';
 import { AbrError, describe } from '../errors';
 import type { Interrupt } from '../interrupt';
-import { followVolumes, type Progress } from '../progress';
+import type { Progress } from '../progress';
 import type { BackupType } from './types';
 
 export interface BackupOptions {
@@ -55,27 +56,22 @@ export async function createBackup({
 }: BackupOptions): Promise<BackupResult> {
     const { signal } = interrupt;
     const { sizes } = measure;
-    const volumes = [...sizes.keys()];
     await requireNotPaused();
-    requireData(install.databases, sizes);
-    const databases = await findRunning(install, volumes, type, progress);
-    const frozen = databases.filter(
-        ({ engine }) => engine.method === 'snapshot',
-    );
-    const copies = databases.filter((database) => !frozen.includes(database));
-    const snapshots = new Map<string, Snapshot>();
+    const running = await checkDatabases(install, sizes, type, progress);
+    const frozen = running.filter(({ engine }) => engine.method === 'snapshot');
+    const copied = running.filter(({ engine }) => engine.method !== 'snapshot');
+    const copies = new Set(copied.map(({ engine }) => engine.volume));
 
     progress.plan([
-        ...[...frozen, ...copies].map(
+        ...[...frozen, ...copied].map(
             ({ engine }) => `${verbs[engine.method]} ${engine.name}`,
         ),
         ...interruptionSteps[type.interruption].before,
         // it starts with what's frozen, while the others are copied.
-        copies.length ? 'Write the rest' : 'Write the file',
+        copied.length ? 'Write the rest' : 'Write the file',
         ...interruptionSteps[type.interruption].after,
     ]);
-    const copied = new Set(copies.map(({ engine }) => engine.volume));
-    progress.volumes(sizes, copied);
+    progress.volumes(sizes, copies);
 
     const file = newBackupPath(passphrase !== null);
     const temporary = new Temporary();
@@ -86,8 +82,6 @@ export async function createBackup({
     let isUp = true;
     // whether its last save worked, as far as ABR knows.
     let isRedisFine = true;
-    const failed = new AbortController();
-    let running: Promise<unknown>[] = [];
 
     interrupt.onForce(() => {
         warnLeft(temporary.removeNow(), progress);
@@ -95,35 +89,50 @@ export async function createBackup({
         warnDown(stack, progress);
     });
     try {
-        const options = {
-            temporary,
-            signal: AbortSignal.any([signal, failed.signal]),
+        const save = async (command: 'save' | 'bgsave') => {
+            if (!sizes.has(redisVolume)) return;
+            // if ABR is stopped meanwhile, only a `bgsave` goes on & can still fail.
+            isRedisFine = command === 'save';
+            isRedisFine = await saveRedis(command, progress, signal);
         };
+        // What goes into the file, in its order. Each source is prepared once the ones before it are read.
+        const sources = new Map<string, Source>();
+
         for (const { engine, live } of frozen) {
             progress.next();
             const snapshot = await engine.snapshot(live, {
-                ...options,
+                temporary,
+                signal,
                 volume: engine.volume,
                 size: 0,
                 onProgress() {},
             });
-            snapshots.set(engine.volume, snapshot);
+            sources.set(engine.volume, snapshot);
         }
-        const pending = await Promise.all(
-            copies.map(async ({ engine, live }) => {
-                // the archive needs the volume before anything is in it.
-                const target = await temporary.volume(engine.id);
-                snapshots.set(engine.volume, { volume: target, folder: '' });
-                return { engine, live, target };
-            }),
-        );
+        for (const { engine, live } of copied) {
+            const size = sizes.get(engine.volume) ?? 0;
+            // tar's container needs the volume before anything is in it.
+            const volume = await temporary.volume(engine.id);
+            const source: Source = {
+                volume,
+                folder: '',
+                async prepare() {
+                    const snapshot = await engine.snapshot(live, {
+                        temporary,
+                        signal,
+                        volume,
+                        size,
+                        // half of it is the copy, the other half its way into the file.
+                        onProgress: (share) =>
+                            progress.moved(engine.volume, (share * size) / 2),
+                    });
+                    source.size = snapshot.size;
+                    progress.next();
+                },
+            };
+            sources.set(engine.volume, source);
+        }
 
-        const save = async (command: 'save' | 'bgsave') => {
-            if (!volumes.includes(redisVolume)) return;
-            // if ABR is stopped meanwhile, only a `bgsave` goes on & can still fail.
-            isRedisFine = command === 'save';
-            isRedisFine = await saveRedis(command, progress, options.signal);
-        };
         // the plain one is the quickest, & Appwrite pauses in a moment anyway.
         if (type.interruption === 'pause') await save('save');
         if (type.interruption !== 'none') {
@@ -138,78 +147,54 @@ export async function createBackup({
                     install.databases.map(({ service }) => service),
                 );
             }
-            await requireQuiet(install.databases);
         }
 
-        const first = [...frozen, ...copies].map(({ engine }) => engine.volume);
-        // Redis is next: it saves while the databases are written, & its jobs are as old as they are.
-        if (volumes.includes(redisVolume)) first.push(redisVolume);
-        const inFile = new Map(
-            [...first, ...volumes].map((volume) => [
-                volume,
-                sizes.get(volume) ?? 0,
-            ]),
-        );
-        const copyAll = async () => {
-            for (const { engine, live, target } of pending) {
-                const { volume } = engine;
-                const size = sizes.get(volume) ?? 0;
-                progress.next();
-                const snapshot = await engine.snapshot(live, {
-                    ...options,
-                    volume: target,
-                    size,
-                    // half of it is the copy, the other half its way into the file.
-                    onProgress: (share) =>
-                        progress.moved(volume, (share * size) / 2),
-                });
-                snapshots.set(volume, snapshot);
-                inFile.set(volume, snapshot.size ?? 0);
-                progress.moved(volume, size / 2);
-            }
-            progress.next();
-        };
-        const follow = followVolumes(inFile, (volume, bytes) => {
-            if (!copied.has(volume)) return progress.moved(volume, bytes);
-            const size = sizes.get(volume) ?? 0;
-            // unknown until the copy is done.
-            const copy = snapshots.get(volume)?.size;
-            if (copy) progress.moved(volume, ((1 + bytes / copy) * size) / 2);
-        });
-        const copying = copyAll();
-        // after the copies, so that every job for what's in them is saved.
-        const saving =
-            type.interruption === 'none'
-                ? copying.then(() => save('bgsave'))
-                : copying;
-        const archive = writeArchive(
+        // after the databases: a job or a file for what's in them has to be there too.
+        if (type.interruption === 'none' && sizes.has(redisVolume)) {
+            sources.set(redisVolume, {
+                volume: redisVolume,
+                folder: '',
+                prepare: () => save('bgsave'),
+            });
+        }
+        for (const volume of sizes.keys()) {
+            if (!sources.has(volume))
+                sources.set(volume, { volume, folder: '' });
+        }
+
+        progress.next();
+        const changed = await writeArchive(
             file,
-            {
-                volumes: [...inFile.keys()],
-                ready(volume) {
-                    if (snapshots.has(volume) && !copied.has(volume)) return;
-                    // a file uploaded during a copy is in the database, so it has to be there.
-                    return volume === redisVolume ? saving : copying;
-                },
-                snapshots,
-                files: install.files,
-                leftOut: measure.leftOut,
-            },
+            { sources, files: install.files, leftOut: measure.leftOut },
             passphrase,
             temporary,
-            options.signal,
-            follow,
+            signal,
+            (position) => {
+                let start = 0;
+                for (const [volume, source] of sources) {
+                    if (position <= start) return;
+                    // a copy that isn't done yet, so tar isn't there.
+                    if (copies.has(volume) && !source.size) return;
+                    const size = sizes.get(volume) ?? 0;
+                    const inFile = source.size ?? size;
+                    const share = Math.min(
+                        1,
+                        (position - start) / (inFile || 1),
+                    );
+                    progress.moved(
+                        volume,
+                        size * (copies.has(volume) ? (1 + share) / 2 : share),
+                    );
+                    start += inFile;
+                }
+            },
         );
-        running = [archive, copying, saving];
-        await Promise.all(running);
-        const changed = await archive;
         for (const [volume, size] of sizes) progress.moved(volume, size);
-        requireUnchanged(changed, install.databases, snapshots);
+        if (type.interruption !== 'none') {
+            requireUnchanged(changed, install.databases);
+        }
         warnChanged(changed, progress);
     } catch (error) {
-        // the other one must not run on.
-        failed.abort();
-        await Promise.allSettled(running);
         await removePartial(file);
         throw error;
     } finally {
@@ -218,6 +203,7 @@ export async function createBackup({
             isUp = await bringBack(stack, type, progress, signal);
             downtime = Date.now() - interruptedAt;
         }
+        // also ends a copy that still runs although the file failed.
         warnLeft(await temporary.remove(), progress);
         // now that there's room again.
         if (!isRedisFine) await reviveRedis(progress);
@@ -264,23 +250,6 @@ async function requireNotPaused(): Promise<void> {
         'Appwrite is paused, probably by a backup that was killed.',
         `Run "docker compose unpause" in ${appwriteDir()}, then try again.`,
     );
-}
-
-/** Even a new database has more. With less, its data is somewhere else & the backup would be worthless. */
-const leastData = 1024 * 1024;
-
-function requireData(
-    databases: InstalledDatabase[],
-    sizes: Map<string, number>,
-): void {
-    for (const { engine, isMain } of databases) {
-        const size = sizes.get(engine.volume);
-        if (!isMain || size === undefined || size >= leastData) continue;
-        throw new AbrError(
-            `The volume ${engine.volume} is almost empty, so ${engine.name} keeps its data somewhere else.`,
-            'Appwrite 1.9 does this with PostgreSQL. Upgrade Appwrite first.',
-        );
-    }
 }
 
 /** Whether Redis says so about its saves. */
@@ -331,28 +300,34 @@ is rdb_last_bgsave_status:ok || redis-cli -e save || echo refuses`;
     );
 }
 
-/** The running databases a hot backup has to copy first, none for the other types. */
-async function findRunning(
-    install: Install,
-    volumes: string[],
+/** Even a new database has more. With less, its data is somewhere else & the backup would be worthless. */
+const leastData = 1024 * 1024;
+
+/**
+ * Fails if a database can't be backed up, before Appwrite is paused or stopped.
+ *
+ * @returns the running ones, which a hot backup has to copy first. None for the other types.
+ */
+async function checkDatabases(
+    { databases }: Install,
+    sizes: Map<string, number>,
     type: BackupType,
     progress: Progress,
 ): Promise<(InstalledDatabase & { live: LiveDatabase })[]> {
-    const found = [];
-    for (const database of install.databases) {
-        const { engine, isMain } = database;
-        // never started, so there's nothing to back up.
-        if (!volumes.includes(engine.volume)) {
+    const running = [];
+    for (const database of databases) {
+        const { engine, isMain, container } = database;
+        const size = sizes.get(engine.volume);
+        if (size === undefined) {
+            // never started, so there's nothing to back up.
             if (!isMain) continue;
             throw new AbrError(
                 `${engine.name}’s volume ${engine.volume} doesn’t exist.`,
                 'Start Appwrite once, then try again.',
             );
         }
-
-        const live = await engine.inspect(database);
-        if (live && !engine.keepsDataInVolume(live)) {
-            const problem = `${engine.name} keeps its data outside of its volume here`;
+        if (engine.holdsProjects && size < leastData) {
+            const problem = `${engine.name} keeps its data outside of its volume ${engine.volume}`;
             if (isMain) {
                 throw new AbrError(
                     `${problem}, so ABR can’t back it up.`,
@@ -362,39 +337,32 @@ async function findRunning(
             progress.warn(`${problem}, so it’s not in the backup.`);
             continue;
         }
-        if (type.interruption !== 'none') continue;
+
+        const live = await engine.inspect(database);
+        if (type.interruption !== 'none') {
+            if (live?.status !== 'restarting') continue;
+            throw new AbrError(
+                `${engine.name} keeps restarting, so it can’t be paused or stopped.`,
+                `Look at "docker logs ${container}", then try again.`,
+            );
+        }
         if (live?.status !== 'running') {
             throw new AbrError(
                 `A hot backup needs ${engine.name} running, its container is ${live?.status ?? 'missing'}.`,
                 'Start Appwrite and try again, or choose "Pause it" (semi-hot).',
             );
         }
-        found.push({ ...database, live });
+        running.push({ ...database, live });
     }
-    return found;
-}
-
-/** Fails if a database still runs although Appwrite is paused or stopped, e.g. one that keeps restarting. */
-async function requireQuiet(databases: InstalledDatabase[]): Promise<void> {
-    for (const database of databases) {
-        const live = await database.engine.inspect(database);
-        if (live && ['running', 'restarting'].includes(live.status)) {
-            throw new AbrError(
-                `${database.engine.name} could not be paused or stopped, its container is ${live.status}.`,
-                `Look at "docker logs ${database.container}", then try again.`,
-            );
-        }
-    }
+    return running;
 }
 
 /** Fails if a database's own files changed while they were archived: something else writes to them. */
 function requireUnchanged(
     changed: string[],
     databases: InstalledDatabase[],
-    snapshots: Map<string, Snapshot>,
 ): void {
     for (const { engine } of databases) {
-        if (snapshots.has(engine.volume)) continue;
         if (changed.some((name) => name.startsWith(`${engine.volume}/`))) {
             throw new AbrError(
                 `${engine.name}’s files changed while they were copied, so the backup would be broken.`,

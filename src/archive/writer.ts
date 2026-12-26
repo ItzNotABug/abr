@@ -14,13 +14,15 @@ import {
 } from './helper';
 import { partialPath } from './library';
 
+/** What to archive as a volume: its live files, or a copy of them. */
+export interface Source extends Snapshot {
+    /** Runs once tar has all names before this one, so while it still reads them. */
+    prepare?: () => Promise<void>;
+}
+
 export interface ArchiveContents {
-    /** In the order of the archive. */
-    volumes: string[];
-    /** What to wait for before a volume is read, if anything. */
-    ready: (volume: string) => Promise<void> | undefined;
-    /** Copies to archive in place of a volume's live files, by volume. */
-    snapshots: Map<string, Snapshot>;
+    /** By volume, in the order of the archive. */
+    sources: Map<string, Source>;
     /** Files from the `appwrite` folder, relative to it. */
     files: string[];
     /** Patterns of what stays out, as `<volume>/<path>`. */
@@ -49,6 +51,22 @@ export async function writeArchive(
     onProgress: (bytes: number) => void,
 ): Promise<string[]> {
     const { mounts, tarArgs, names } = layOut(contents);
+    let failure: unknown;
+    /** What goes to stdin: the passphrase, then the names for tar. */
+    async function* input() {
+        // the files first, so they're found without reading the rest.
+        yield `${passphrase ?? ''}\nbackup/appwrite\n`;
+        try {
+            for (const [name, prepare] of names) {
+                await prepare?.();
+                yield `${name}\n`;
+            }
+        } catch (error) {
+            failure = error;
+            throw error;
+        }
+        yield '\n';
+    }
     const changed: string[] = [];
     const steps = [
         'names',
@@ -62,7 +80,7 @@ export async function writeArchive(
         'dd of="/archive/$1" bs=4M iflag=fullblock $direct status=none',
     ];
 
-    await temporary.run(
+    const running = temporary.run(
         {
             image: helperImage,
             role: 'archive',
@@ -91,7 +109,7 @@ ${steps.map((step) => `run ${step}`).join(' | ')}
         },
         {
             signal,
-            input: names(passphrase ?? ''),
+            input: input(),
             onNote(line) {
                 const blocks = /^tar: @(\d+)$/.exec(line)?.[1];
                 if (blocks) onProgress(Number(blocks) * record);
@@ -104,24 +122,23 @@ ${steps.map((step) => `run ${step}`).join(' | ')}
             },
         },
     );
+    // tar only knows that no more names came.
+    await running.catch((error) => {
+        throw failure ?? error;
+    });
     return changed;
 }
 
 /** What to mount & what to tell tar, so that the archive has `backup/appwrite/<file>` & `backup/<volume>/…`. */
-function layOut(contents: ArchiveContents) {
-    const { volumes, ready, snapshots, files, leftOut } = contents;
+function layOut({ sources, files, leftOut }: ArchiveContents) {
     const mounts = files.map(
         (file) =>
             `${path.join(appwriteDir(), file)}:/backup/appwrite/${file}:ro`,
     );
     const renames: string[] = [];
-    const sources = new Map<string, string>();
+    const names: [string, Source['prepare']][] = [];
 
-    for (const volume of volumes) {
-        const { volume: source, folder } = snapshots.get(volume) ?? {
-            volume,
-            folder: '',
-        };
+    for (const [volume, { volume: source, folder, prepare }] of sources) {
         if (folder) {
             // `S`: links keep pointing where they do.
             const from = `snapshots/${volume}/${folder}`;
@@ -129,23 +146,13 @@ function layOut(contents: ArchiveContents) {
             renames.push(
                 `--transform=flags=rSh;s,^${from}\\(/\\|$\\),backup/${volume}\\1,`,
             );
-            sources.set(volume, from);
+            names.push([from, prepare]);
         } else {
             mounts.push(`${source}:/backup/${volume}:ro`);
-            sources.set(volume, `backup/${volume}`);
+            names.push([`backup/${volume}`, prepare]);
         }
     }
     const excludes = leftOut.map((pattern) => `--exclude=backup/${pattern}`);
-    /** What goes to stdin. */
-    async function* names(passphrase: string) {
-        // the files first, so they're found without reading the rest.
-        yield `${passphrase}\nbackup/appwrite\n`;
-        for (const [volume, source] of sources) {
-            await ready(volume);
-            yield `${source}\n`;
-        }
-        yield '\n';
-    }
     return { mounts, tarArgs: [...excludes, ...renames], names };
 }
 

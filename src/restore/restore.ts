@@ -112,23 +112,12 @@ export async function planRestore(
 async function checkAgain({
     file,
     contents,
-    removal,
     current,
 }: RestorePlan): Promise<Removal> {
     // without the volumes: counting them again takes long & changes little.
     const { docker: disk } = await measure([], backupsDir());
     requireSpace(file, contents, disk, current);
-    const found = findRemoval(contents, await readCurrent());
-    const added = found.volumes.filter(
-        (name) => !removal.volumes.includes(name),
-    );
-    if (added.length) {
-        throw new AbrError(
-            `Appwrite has new volumes since ABR asked: ${added.join(', ')}.`,
-            'Start the restore again to see what it replaces. Nothing was changed.',
-        );
-    }
-    return found;
+    return findRemoval(contents, await readCurrent());
 }
 
 /** Replaces the current install with the backup & starts it. Only after a person agreed to the plan. */

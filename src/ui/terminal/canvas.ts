@@ -24,12 +24,6 @@ export interface TextStyle {
 const fromLeft = ' ▏▎▍▌▋▊▉█';
 const fromBelow = ' ▁▂▃▄▅▆▇█';
 
-/** The frames of panels: a light one, & a heavy one for what gets deleted. */
-const borders = {
-    light: ['╭', '─', '╮', '│', '╰', '╯'],
-    heavy: ['┏', '━', '┓', '┃', '┗', '┛'],
-} as const;
-
 /** Longer lines are hard to follow, so wider windows have everything in the middle. */
 const widest = 160;
 
@@ -89,13 +83,13 @@ export class Canvas {
     ): number {
         if (height < 1) return y;
         const lines = wrap(text, width);
-        const shown = lines.slice(0, height);
-        if (lines.length > shown.length) {
-            const last = shown.pop() ?? '';
-            shown.push(shorten(`${last}…`, width).replace(/……$/, '…'));
+        if (lines.length > height) {
+            // the last row that fits stands for all the others.
+            const rest = lines.splice(height - 1).join(' ');
+            lines.push(shorten(rest, width));
         }
-        shown.forEach((line, i) => this.text(x, y + i, line, style));
-        return y + shown.length;
+        lines.forEach((line, i) => this.text(x, y + i, line, style));
+        return y + lines.length;
     }
 
     /** The whole window, also what's beside the middle. */
@@ -129,25 +123,24 @@ export class Canvas {
             right,
             color = 'line',
             titleColor = 'soft',
-            border = 'light',
+            border = 'rounded',
         }: {
             right?: string;
             color?: Color;
             titleColor?: Color;
-            border?: keyof typeof borders;
+            /** A heavy one is for what gets deleted. */
+            border?: 'rounded' | 'heavy';
         } = {},
     ): Rect {
         const { x, y, width, height } = rect;
-        const [topLeft, line, topRight, side, bottomLeft, bottomRight] =
-            borders[border];
-        const lines = line.repeat(width - 2);
-        this.text(x, y, topLeft + lines + topRight, { color });
-        for (let row = y + 1; row < y + height - 1; row++) {
-            this.text(x, row, side, { color });
-            this.text(x + width - 1, row, side, { color });
-        }
-        this.text(x, y + height - 1, bottomLeft + lines + bottomRight, {
-            color,
+        this.buffer.drawBox({
+            ...rect,
+            x: this.#left + x,
+            border: true,
+            borderStyle: border,
+            borderColor: this.theme[color],
+            backgroundColor: this.theme.base,
+            shouldFill: false,
         });
         if (title) {
             this.text(x + 2, y, ` ${title} `, {
@@ -274,29 +267,14 @@ export function length(text: string): number {
     return Bun.stringWidth(text);
 }
 
+/** Longer text ends in `…`. */
 function shorten(text: string, max: number): string {
-    if (length(text) <= max) return text;
-    return max > 0 ? `${[...text].slice(0, max - 1).join('')}…` : '';
+    return Bun.sliceAnsi(text, 0, max, '…');
 }
 
 /** Breaks text between words, & words that are too long anywhere. */
 export function wrap(text: string, width: number): string[] {
-    const lines: string[] = [];
-    let line = '';
-    for (const word of text.split(' ')) {
-        const longer = line ? `${line} ${word}` : word;
-        if (length(longer) <= width) {
-            line = longer;
-            continue;
-        }
-        if (line) lines.push(line);
-        line = word;
-        while (length(line) > width) {
-            lines.push(line.slice(0, width));
-            line = line.slice(width);
-        }
-    }
-    return [...lines, line];
+    return Bun.wrapAnsi(text, width, { hard: true }).split('\n');
 }
 
 const largeLetters: Record<string, [string, string, string]> = {

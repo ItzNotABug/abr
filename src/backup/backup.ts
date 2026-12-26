@@ -325,13 +325,13 @@ async function checkDatabases(
         }
 
         const live = await engine.inspect(database);
-        if (type.interruption !== 'none') {
-            if (live?.status !== 'restarting') continue;
+        if (type.interruption === 'pause' && live?.status === 'restarting') {
             throw new AbrError(
-                `${engine.name} keeps restarting, so it can’t be paused or stopped.`,
+                `${engine.name} keeps restarting, so it can’t be paused.`,
                 `Look at "docker logs ${container}", then try again.`,
             );
         }
+        if (type.interruption !== 'none') continue;
         if (live?.status !== 'running') {
             throw new AbrError(
                 `A hot backup needs ${engine.name} running, its container is ${live?.status ?? 'missing'}.`,

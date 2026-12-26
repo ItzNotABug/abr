@@ -273,25 +273,13 @@ export async function swapFolders(moved: string[]): Promise<string | null> {
 
     try {
         if (hasOld) await move(appwriteDir(), oldDir);
-        await move(newDir(), appwriteDir());
         for (const name of moved) {
-            const current = path.join(oldDir, name);
-            const target = path.join(appwriteDir(), name);
-            const added = path.join(asideDir(), 'new', name);
-            const replaced = path.join(asideDir(), 'old', name);
-            // the backup may have some files of a folder. They go into it, & those they replace stay behind.
-            const files = fs.existsSync(target) ? filesBelow(target) : [];
-            if (fs.existsSync(target)) await move(target, added);
-            await move(current, target);
-            for (const file of files) {
-                const place = path.join(target, file);
-                if (fs.existsSync(place)) {
-                    await move(place, path.join(replaced, file));
-                }
-                await move(path.join(added, file), place);
-            }
-            if (fs.existsSync(replaced)) await move(replaced, current);
+            const target = path.join(newDir(), name);
+            // a backup has single files of a mounted folder at most.
+            fs.rmSync(target, { recursive: true, force: true });
+            await move(path.join(oldDir, name), target);
         }
+        await move(newDir(), appwriteDir());
     } catch (error) {
         for (const [from, to] of undo) await rename(from, to);
         throw new AbrError(
@@ -303,23 +291,7 @@ export async function swapFolders(moved: string[]): Promise<string | null> {
     return hasOld ? path.basename(oldDir) : null;
 }
 
-/** Where files wait while a folder is put together, empty afterwards. */
-function asideDir(): string {
-    return path.join(appwriteDir(), '.abr-aside');
-}
-
-function filesBelow(dir: string): string[] {
-    return fs
-        .readdirSync(dir, { recursive: true, withFileTypes: true })
-        .filter((entry) => !entry.isDirectory())
-        .map((entry) =>
-            path.relative(dir, path.join(entry.parentPath, entry.name)),
-        );
-}
-
 /** Appwrite is complete again. */
-export async function finishFolder(): Promise<void> {
-    fs.rmSync(asideDir(), { recursive: true, force: true });
+export function finishFolder(): void {
     fs.rmSync(path.join(appwriteDir(), unfinishedMark), { force: true });
-    await removeNewFolder();
 }

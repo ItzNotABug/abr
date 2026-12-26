@@ -214,7 +214,7 @@ export async function restoreBackup(
                     temporary,
                     signal: interrupt.signal,
                 });
-                await finishFolder();
+                finishFolder();
                 changing = false;
             },
         );

@@ -14,8 +14,10 @@ export class Stack {
             : 'docker compose up -d';
     }
 
+    /** Redis goes on, so that it can save. Nobody changes its data anymore. */
     async pause(): Promise<void> {
-        const services = await list('running');
+        const running = await list('running');
+        const services = running.filter((service) => service !== 'redis');
         if (services.length === 0) return;
         // marked first, a failed pause may have paused some of them.
         this.#state = 'paused';

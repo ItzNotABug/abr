@@ -123,14 +123,14 @@ export async function createBackup({
             sources.set(engine.volume, source);
         }
 
-        // `save` blocks Redis, so no job comes in before the pause.
-        if (type === 'semi-hot') await save('save');
         if (type !== 'hot') {
             progress.next();
             interruptedAt = Date.now();
             if (type === 'semi-hot') {
                 progress.appwrite('paused');
                 await stack.pause();
+                // the quicker one, nobody can notice that it blocks Redis.
+                await save('save');
             } else {
                 progress.appwrite('stopped');
                 await stack.stop(

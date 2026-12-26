@@ -14,8 +14,10 @@ export async function start(context: Context): Promise<Report> {
     await requireDocker();
     const overview = await readOverview();
     for (;;) {
-        const command = await whileMeasuring(overview, context, () =>
-            context.ui.chooseCommand(overview),
+        const command = await whileMeasuring(
+            overview,
+            context.interrupt.signal,
+            () => context.ui.chooseCommand(overview),
         );
         try {
             return await { backup, schedule, restore, share }[command](

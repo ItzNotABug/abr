@@ -11,7 +11,6 @@ import type { InstalledDatabase } from './databases';
 import { measure, type Measure } from './docker/disk';
 import { dockerList } from './docker/docker';
 import { describe } from './errors';
-import type { Context } from './commands/context';
 
 /** This server, as screens show it. */
 export interface Overview {
@@ -28,8 +27,12 @@ export interface Overview {
     schedule: Schedule | null;
 }
 
-/** Reads what's on this server, without its measure. */
-export async function readOverview(): Promise<Overview> {
+/**
+ * Reads what's on this server, without its measure.
+ *
+ * @param install if it was read already.
+ */
+export async function readOverview(install?: Install): Promise<Overview> {
     const backups = listBackups();
     const overview: Overview = {
         install: null,
@@ -41,44 +44,58 @@ export async function readOverview(): Promise<Overview> {
     };
     if (!isInstalled()) return overview;
     try {
-        overview.install = await readInstall();
-        overview.stack = await readStack();
+        [overview.install, overview.stack] = await Promise.all([
+            install ?? readInstall(),
+            readStack(),
+        ]);
     } catch (error) {
         overview.problem = describe(error).message;
     }
     return overview;
 }
 
-/**
- * Asks a question while the overview's measure is taken, which takes a while with large volumes. It's only for show, so
- * the answer stops it: it would keep ABR from ending & a restore from removing the volumes.
- */
+/** Starts to measure an install, which takes a while with large volumes. Screens show it once it's there. */
+export function startMeasuring(
+    overview: Overview,
+    install: Install,
+    signal: AbortSignal,
+) {
+    const stopped = new AbortController();
+    const measured = measureInstall(
+        install,
+        AbortSignal.any([signal, stopped.signal]),
+    );
+    const shown = measured.then(
+        (measure) => void (overview.measure = measure),
+        () => {},
+    );
+    return {
+        measured,
+        /** Until then it keeps ABR from ending & a restore from removing the volumes. */
+        stop() {
+            stopped.abort();
+            return shown;
+        },
+    };
+}
+
+/** Asks a question that only shows the measure. The answer stops it. */
 export async function whileMeasuring<T>(
     overview: Overview,
-    { interrupt }: Context,
+    signal: AbortSignal,
     ask: () => Promise<T>,
 ): Promise<T> {
     if (!overview.install || overview.measure) return ask();
-    const stop = new AbortController();
-    const measuring = measureInstall(
-        overview.install,
-        AbortSignal.any([interrupt.signal, stop.signal]),
-    ).then(
-        (measure) => {
-            overview.measure = measure;
-        },
-        () => {},
-    );
+    const measuring = startMeasuring(overview, overview.install, signal);
     try {
         return await ask();
     } finally {
-        stop.abort();
-        await measuring;
+        await measuring.stop();
     }
 }
 
 /** Measures the install's volumes that exist, the others belong to services that never started. */
-export async function measureInstall(
+async function measureInstall(
     { volumes, databases }: Install,
     signal?: AbortSignal,
 ): Promise<Measure> {

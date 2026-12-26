@@ -10,11 +10,11 @@ import { describe } from '../errors';
 import { formatDuration, formatSize } from '../format';
 import { Cancelled } from '../errors';
 import { type Overview } from '../overview';
-import { type Report, type Ui } from '../ui/ui';
+import type { BackupChoice, Report, Ui } from '../ui/ui';
 import { passphraseVariable } from '../passphrase';
 import { type Context } from './context';
 import { copyCommand } from './copy';
-import { measureInstall, readOverview, whileMeasuring } from '../overview';
+import { readOverview, startMeasuring } from '../overview';
 
 export interface BackupCommand {
     type?: BackupType;
@@ -35,25 +35,33 @@ export async function backup(
     await requireDocker();
     await acquireLock();
     const install = await readInstall();
-
-    const overview = known ?? (await readOverview());
-    const { type, encrypt } = await whileMeasuring(overview, context, () =>
-        ui.chooseBackup(
+    const overview = known ?? (await readOverview(install));
+    // it goes on while a person answers.
+    const measuring = startMeasuring(overview, install, interrupt.signal);
+    let choice: BackupChoice;
+    let passphrase: string | null = null;
+    try {
+        choice = await ui.chooseBackup(
             { type: options.type, encrypt: options.encrypt },
             overview,
-        ),
-    );
-    // before Appwrite is paused or stopped.
-    const passphrase = encrypt
-        ? (passphraseVariable() ?? (await ui.askPassphrase('encrypt')))
-        : null;
+        );
+        // before Appwrite is paused or stopped.
+        if (choice.encrypt) {
+            passphrase =
+                passphraseVariable() ?? (await ui.askPassphrase('encrypt'));
+        }
+    } catch (error) {
+        await measuring.stop();
+        throw error;
+    }
 
+    const { type } = choice;
     ui.begin('backup');
     ui.plan(['Measure']);
     ui.next();
     await warnLeftovers(ui);
     const startedAt = Date.now();
-    const measured = await measureInstall(install, interrupt.signal);
+    const measured = await measuring.measured;
     const shortage = checkSpace(measured, install.databases, type);
     if (shortage && !options.yes && !(await ui.confirmSpace(shortage))) {
         throw new Cancelled();

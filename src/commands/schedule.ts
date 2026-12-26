@@ -64,7 +64,7 @@ export async function schedule(
     // with a time, the command line says enough.
     const plan = options.daily
         ? wanted
-        : await whileMeasuring(overview, context, () =>
+        : await whileMeasuring(overview, context.interrupt.signal, () =>
               ui.chooseSchedule(wanted, overview),
           );
     if (plan === 'off') return turnOff(context);

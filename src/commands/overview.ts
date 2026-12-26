@@ -7,7 +7,6 @@ import { readSchedule } from '../backup/schedule';
 import type { InstalledDatabase } from '../databases';
 import { measure, type Measure } from '../docker/disk';
 import { dockerList } from '../docker/docker';
-import { isLocked } from '../docker/lock';
 import { describe } from '../errors';
 import type { Overview } from '../ui/ui';
 import type { Context } from './context';
@@ -15,17 +14,13 @@ import type { Context } from './context';
 /** Reads what's on this server, without its measure. */
 export async function readOverview(): Promise<Overview> {
     const backups = listBackups();
-    const schedule = readSchedule(backups);
-    if (schedule?.state === 'missing' && (await isLocked())) {
-        schedule.state = 'running';
-    }
     const overview: Overview = {
         install: null,
         problem: null,
         stack: null,
         measure: null,
         backups,
-        schedule,
+        schedule: readSchedule(backups),
     };
     if (!isInstalled()) return overview;
     try {

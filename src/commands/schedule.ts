@@ -13,14 +13,12 @@ import {
     writeSchedule,
     type DailyBackup,
 } from '../backup/schedule';
-import { checkSpace } from '../backup/space';
 import { requireDocker } from '../docker/docker';
 import { AbrError } from '../errors';
-import { formatSize } from '../format';
 import { timeZone, until } from '../ui/text';
 import type { Overview, Report } from '../ui/ui';
 import { passphraseVariable, type Context } from './context';
-import { measureInstall, readOverview, whileMeasuring } from './overview';
+import { readOverview, whileMeasuring } from './overview';
 
 export interface ScheduleCommand extends Partial<DailyBackup> {
     off?: boolean;
@@ -52,7 +50,7 @@ export async function schedule(
 
     requireCron();
     await requireDocker();
-    const install = await readInstall();
+    await readInstall();
     const overview = known ?? (await readOverview());
     const before = current ?? suggested;
     const wanted: DailyBackup = {
@@ -75,10 +73,6 @@ export async function schedule(
           (isSaved ? null : await ui.askPassphrase('schedule')))
         : null;
     ui.begin('schedule');
-    const measured =
-        overview.measure ??
-        (await measureInstall(install, context.interrupt.signal));
-    const shortage = checkSpace(measured, install.databases, plan.type);
     const lost = plan.encrypt ? [] : passphraseNote();
     writeSchedule(plan, passphrase, program, Bun.which('docker') ?? '');
     return {
@@ -90,11 +84,6 @@ export async function schedule(
             ['Log', logFile],
         ],
         notes: [
-            ...(shortage
-                ? [
-                      `Free some space first: a backup may need ${formatSize(shortage.need)}, but only ${formatSize(shortage.free)} are free. Until then none is made.`,
-                  ]
-                : []),
             plan.encrypt
                 ? `Cron reads the passphrase from ${passphraseFile}. Keep a copy of it on another computer, and of some backups too.`
                 : 'Keep some backups on another computer, too.',

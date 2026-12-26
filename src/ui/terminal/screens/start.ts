@@ -35,8 +35,6 @@ interface CommandOption extends Option {
 /** How tall the sizes of the last weeks are, in large windows. */
 const sizeRows = 4;
 
-/** The type to start with. */
-
 const week = 7 * 24 * 60 * 60 * 1000;
 
 /** The first screen: whether everything is fine, what one can do & what that would mean. */
@@ -149,7 +147,6 @@ function commandOptions({
 function describeSchedule({ state, daily, folder }: Schedule): string {
     const states = {
         waiting: `At ${daily}, ${until(runTimes(daily).next)}`,
-        running: `At ${daily}, running now`,
         worked: `At ${daily}, the last one worked`,
         missing: `! At ${daily}, the last one is missing`,
         elsewhere: `Belongs to ${folder}`,

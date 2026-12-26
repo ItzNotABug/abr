@@ -29,13 +29,7 @@ export interface Schedule extends DailyBackup {
     /** The one with the `appwrite` folder. */
     folder: string;
     /** Whether the last one worked. `waiting` if none was due since it was set up, `edited` if only cron knows the plan. */
-    state:
-        | 'waiting'
-        | 'running'
-        | 'worked'
-        | 'missing'
-        | 'elsewhere'
-        | 'edited';
+    state: 'waiting' | 'worked' | 'missing' | 'elsewhere' | 'edited';
 }
 
 /**

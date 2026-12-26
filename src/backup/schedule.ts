@@ -12,7 +12,7 @@ export const logFile = '/var/log/abr.log';
 export interface DailyBackup {
     /** In the server's time zone, e.g. `03:00`. */
     daily: string;
-    type: BackupType['id'];
+    type: BackupType;
     encrypt: boolean;
     /** How many of them stay. */
     keep: number;
@@ -68,7 +68,7 @@ export function parseCron(
         /^(\d+) (\d+) \* \* \* root .* --type (\S+) --(no-)?encrypt --keep (\d+)/m.exec(
             text,
         ) ?? [];
-    const type = backupTypes.find((known) => known.id === id)?.id;
+    const type = backupTypes.find((known) => known === id);
     if (!folder || !type) return null;
     const daily = `${hour.padStart(2, '0')}:${minute.padStart(2, '0')}`;
     return { folder, daily, type, encrypt: !no, keep: Number(keep) };

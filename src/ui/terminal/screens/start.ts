@@ -8,7 +8,6 @@ import {
     type Schedule,
 } from '../../../backup/schedule';
 import { checkSpace } from '../../../backup/space';
-import { backupType } from '../../../backup/types';
 import { formatDuration, formatSize } from '../../../format';
 import { ago, plural, shareable, until, type Fact } from '../../text';
 import type { CommandName, Overview } from '../../ui';
@@ -37,7 +36,6 @@ interface CommandOption extends Option {
 const sizeRows = 4;
 
 /** The type to start with. */
-const hot = backupType('hot');
 
 const week = 7 * 24 * 60 * 60 * 1000;
 
@@ -181,7 +179,7 @@ function safety({ install, problem, backups, measure, schedule }: Overview): {
         };
     }
     if (!last) return { text: '! No backup yet', isFine: false };
-    if (measure && checkSpace(measure, install.databases, hot)) {
+    if (measure && checkSpace(measure, install.databases, 'hot')) {
         return {
             text: '! The disk may have no room for the next backup',
             isFine: false,
@@ -360,7 +358,7 @@ const drawPreview: Record<CommandName, Preview> = {
         );
 
         const inner = canvas.panel(lower, 'This backup');
-        const estimate = estimateBackup(hot, backups, bytes);
+        const estimate = estimateBackup('hot', backups, bytes);
         const size = estimate?.size ?? null;
         const facts: Fact[] = [
             {
@@ -406,7 +404,7 @@ const drawPreview: Record<CommandName, Preview> = {
         ];
         const row = drawFacts(canvas, inner, facts);
         if (!measure) return;
-        const shortage = checkSpace(measure, databases, hot);
+        const shortage = checkSpace(measure, databases, 'hot');
         const { free } = measure.folder;
         drawDisk(
             canvas,

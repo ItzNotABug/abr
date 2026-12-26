@@ -21,7 +21,7 @@ export function estimateBackup(
     backups: BackupFile[],
     bytes: number | null,
 ): Estimate | null {
-    const same = backups.find(({ details }) => details?.type === type.id);
+    const same = backups.find(({ details }) => details?.type === type);
     if (same?.details) {
         const { duration, downtime } = same.details;
         return { size: same.size, duration, downtime };
@@ -34,7 +34,7 @@ export function estimateBackup(
     return {
         size: null,
         duration,
-        downtime: type.interruption === 'none' ? 0 : duration,
+        downtime: type === 'hot' ? 0 : duration,
     };
 }
 

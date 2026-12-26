@@ -129,15 +129,15 @@ function allow(values: object, allowed: string[]): void {
     if (extra) throw unknown(`--${extra}`);
 }
 
-function parseType(type: string | undefined): BackupType['id'] | undefined {
-    const known = backupTypes.find(({ id }) => id === type);
+function parseType(type: string | undefined): BackupType | undefined {
+    const known = backupTypes.find((known) => known === type);
     if (type !== undefined && !known) {
         throw new UsageError(
             `There’s no backup type "${type}".`,
-            `Use one of ${backupTypes.map(({ id }) => id).join(', ')}.`,
+            `Use one of ${backupTypes.join(', ')}.`,
         );
     }
-    return known?.id;
+    return known;
 }
 
 function parseDaily(daily: string | undefined): string | undefined {

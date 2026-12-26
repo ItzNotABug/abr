@@ -5,7 +5,7 @@ import {
     type DailyBackup,
 } from '../../../backup/schedule';
 import { estimateBackup } from '../../../backup/estimate';
-import { backupType, backupTypes } from '../../../backup/types';
+import { backupTypes } from '../../../backup/types';
 import { formatDuration, formatSize } from '../../../format';
 import { tasks, timeZone, until } from '../../text';
 import type { Overview } from '../../ui';
@@ -13,7 +13,7 @@ import { below, clamp, columns, type Canvas, type Rect } from '../canvas';
 import { Choice } from '../choice';
 import { drawDisk, drawFacts, drawOptions, type Option } from '../panels';
 import type { Screen } from '../window';
-import { drawBenefits } from './type';
+import { drawBenefits, typeTexts } from './type';
 
 /** When, how & how many: everything about the daily backup at once. */
 export function scheduleScreen(
@@ -45,13 +45,13 @@ export function scheduleScreen(
         if (selected === encrypted) plan.encrypt = !plan.encrypt;
         if (selected === kept) plan.keep = clamp(plan.keep + step, 1, 9999);
         if (selected === type) {
-            const at = backupTypes.indexOf(backupType(plan.type)) + step;
-            plan.type = backupTypes.at(at % backupTypes.length)?.id ?? 'hot';
+            const at = backupTypes.indexOf(plan.type) + step;
+            plan.type = backupTypes.at(at % backupTypes.length) ?? 'hot';
         }
 
         time.value = plan.daily;
         type.value = plan.type;
-        type.detail = backupType(plan.type).downtime;
+        type.detail = typeTexts[plan.type].downtime;
         encrypted.value = plan.encrypt ? 'yes' : 'no';
         encrypted.detail = schedule?.encrypt
             ? 'With the saved passphrase'
@@ -80,7 +80,7 @@ export function scheduleScreen(
                 { gap },
             );
             drawDay(canvas, { ...right, height: upper }, plan, overview);
-            drawBenefits(canvas, { ...left, ...lower }, backupType(plan.type));
+            drawBenefits(canvas, { ...left, ...lower }, plan.type);
             drawKept(canvas, { ...right, ...lower }, plan, overview);
         },
         hints: () => [
@@ -125,7 +125,7 @@ export function drawDay(
     const inner = canvas.panel(rect, title, { right: timeZone });
     canvas.large(inner.x, inner.y, daily, 'accent');
     const bytes = measure && Math.sumPrecise(measure.sizes.values());
-    const estimate = estimateBackup(backupType(plan.type), backups, bytes);
+    const estimate = estimateBackup(plan.type, backups, bytes);
     drawFacts(canvas, below(inner, inner.y + 4), [
         { label: 'Next', value: until(runTimes(daily).next), color: 'text' },
         {

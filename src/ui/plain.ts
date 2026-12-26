@@ -39,7 +39,7 @@ export class PlainUi implements Ui {
         if (!type) {
             throw new UsageError(
                 'Without a terminal, ABR can’t ask for the type of backup.',
-                `Add --type with one of ${backupTypes.map(({ id }) => id).join(', ')}.`,
+                `Add --type with one of ${backupTypes.join(', ')}.`,
             );
         }
         if (encrypt === undefined && process.env.ABR_GPG_PASSPHRASE) {

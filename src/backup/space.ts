@@ -15,9 +15,7 @@ export function checkSpace(
     const shares = new Map(
         databases
             .filter(
-                ({ engine }) =>
-                    engine.method !== 'snapshot' &&
-                    type.interruption === 'none',
+                ({ engine }) => engine.method !== 'snapshot' && type === 'hot',
             )
             .map(({ engine }) => [engine.volume, engine.copyShare]),
     );

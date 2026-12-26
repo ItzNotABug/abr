@@ -2,7 +2,7 @@ import { readInstall, type Install } from '../appwrite/install';
 import { deleteOldScheduled, listPartials } from '../archive/library';
 import { createBackup, type BackupResult } from '../backup/backup';
 import { checkSpace } from '../backup/space';
-import { backupTypes, type BackupType } from '../backup/types';
+import type { BackupType } from '../backup/types';
 import { requireDocker } from '../docker/docker';
 import { acquireLock } from '../docker/lock';
 import { leftoverVolumes } from '../docker/temporary';
@@ -14,7 +14,7 @@ import { copyCommand } from './copy';
 import { measureInstall, readOverview, whileMeasuring } from './overview';
 
 export interface BackupCommand {
-    type?: BackupType['id'];
+    type?: BackupType;
     encrypt?: boolean;
     /** Goes ahead even if the disk may be too small. */
     yes?: boolean;
@@ -36,10 +36,7 @@ export async function backup(
     const overview = known ?? (await readOverview());
     const { type, encrypt } = await whileMeasuring(overview, context, () =>
         ui.chooseBackup(
-            {
-                type: backupTypes.find(({ id }) => id === options.type),
-                encrypt: options.encrypt,
-            },
+            { type: options.type, encrypt: options.encrypt },
             overview,
         ),
     );

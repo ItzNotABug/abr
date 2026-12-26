@@ -1,10 +1,11 @@
 import * as fs from 'node:fs';
+import type { BackupType } from '../backup/types';
 
 /** What's known about a backup without opening it, from a small file next to it. It holds no secrets. */
 export interface BackupDetails {
     /** Appwrite's version. */
     appwrite: string;
-    type: 'hot' | 'semi-hot' | 'cold';
+    type: BackupType;
     /** The bytes of each volume on the server. */
     volumes: Record<string, number>;
     /** How long it took, in milliseconds. */

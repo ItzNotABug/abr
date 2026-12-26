@@ -70,9 +70,9 @@ export async function createBackup({
         ...databases.map(
             ({ engine }) => `${verbs[engine.method]} ${engine.name}`,
         ),
-        ...interruptionSteps[type.interruption].before,
+        ...interruptionSteps[type].before,
         copied.size ? 'Write the rest' : 'Write the file',
-        ...interruptionSteps[type.interruption].after,
+        ...interruptionSteps[type].after,
     ]);
     progress.volumes(sizes, copied);
 
@@ -122,11 +122,11 @@ export async function createBackup({
         }
 
         // the plain one is the quickest, & Appwrite pauses in a moment anyway.
-        if (type.interruption === 'pause') await save('save');
-        if (type.interruption !== 'none') {
+        if (type === 'semi-hot') await save('save');
+        if (type !== 'hot') {
             progress.next();
             interruptedAt = Date.now();
-            if (type.interruption === 'pause') {
+            if (type === 'semi-hot') {
                 progress.appwrite('paused');
                 await stack.pause();
             } else {
@@ -138,7 +138,7 @@ export async function createBackup({
         }
 
         // after the databases: a job or a file for what's in them has to be there too.
-        if (type.interruption === 'none' && sizes.has(redisVolume)) {
+        if (type === 'hot' && sizes.has(redisVolume)) {
             sources.set(redisVolume, {
                 volume: redisVolume,
                 folder: '',
@@ -173,7 +173,7 @@ export async function createBackup({
             },
         );
         for (const [volume, size] of sizes) progress.moved(volume, size);
-        if (type.interruption !== 'none') {
+        if (type !== 'hot') {
             requireUnchanged(changed, install.databases);
         }
         warnChanged(changed, progress);
@@ -204,7 +204,7 @@ export async function createBackup({
     try {
         writeDetails(file, {
             appwrite: install.version,
-            type: type.id,
+            type,
             volumes: Object.fromEntries(sizes),
             duration: Date.now() - startedAt,
             downtime,
@@ -224,9 +224,9 @@ const isFrozen = ({ engine }: InstalledDatabase) =>
 const verbs = { snapshot: 'Snapshot', copy: 'Copy', dump: 'Dump' };
 
 const interruptionSteps = {
-    none: { before: [], after: [] },
-    pause: { before: ['Pause Appwrite'], after: ['Resume Appwrite'] },
-    stop: { before: ['Stop Appwrite'], after: ['Start Appwrite'] },
+    hot: { before: [], after: [] },
+    'semi-hot': { before: ['Pause Appwrite'], after: ['Resume Appwrite'] },
+    cold: { before: ['Stop Appwrite'], after: ['Start Appwrite'] },
 };
 
 /** A backup that was killed leaves Appwrite paused. The next one would find nothing to pause, & nothing to resume. */
@@ -325,13 +325,13 @@ async function checkDatabases(
         }
 
         const live = await engine.inspect(database);
-        if (type.interruption === 'pause' && live?.status === 'restarting') {
+        if (type === 'semi-hot' && live?.status === 'restarting') {
             throw new AbrError(
                 `${engine.name} keeps restarting, so it can’t be paused.`,
                 `Look at "docker logs ${container}", then try again.`,
             );
         }
-        if (type.interruption !== 'none') continue;
+        if (type !== 'hot') continue;
         if (live?.status !== 'running') {
             throw new AbrError(
                 `A hot backup needs ${engine.name} running, its container is ${live?.status ?? 'missing'}.`,
@@ -372,14 +372,14 @@ function warnChanged(changed: string[], progress: Progress): void {
  */
 async function bringBack(
     stack: Stack,
-    { interruption }: BackupType,
+    type: BackupType,
     progress: Progress,
     signal: AbortSignal,
 ): Promise<boolean> {
     try {
         await stack.bringBack();
         // a resumed Appwrite answers right away.
-        if (interruption === 'stop') {
+        if (type === 'cold') {
             progress.appwrite('starting');
             // after Ctrl+C nobody waits for it.
             if (!(await answers(signal)) && !signal.aborted) return false;

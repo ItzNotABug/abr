@@ -13,6 +13,47 @@ interface TypeOption extends Option {
     type: BackupType;
 }
 
+interface TypeTexts {
+    /** What happens to Appwrite. */
+    name: string;
+    /** What users of the apps notice. */
+    downtime: string;
+    benefits: string[];
+    caution: string;
+    /** When another type is the better one. */
+    advice: string;
+}
+
+export const typeTexts: Record<BackupType, TypeTexts> = {
+    hot: {
+        name: 'Keep it running',
+        downtime: 'No downtime',
+        benefits: ['Each database as of one moment', 'Users notice nothing'],
+        caution: 'Files added or deleted meanwhile may be missing',
+        advice: 'Files and databases must match exactly? Then pause it.',
+    },
+    'semi-hot': {
+        name: 'Pause it',
+        downtime: 'Apps wait until it’s done',
+        benefits: [
+            'Files and databases match exactly',
+            'Works without a login to the databases',
+        ],
+        caution: 'Requests hang or time out meanwhile',
+        advice: 'A short break at night is fine? Then this is the exact copy.',
+    },
+    cold: {
+        name: 'Stop it',
+        downtime: 'Appwrite is off until it’s done',
+        benefits: [
+            'Files and databases match exactly',
+            'Databases are closed cleanly',
+        ],
+        caution: 'The longest downtime, as Appwrite starts again afterwards',
+        advice: 'Best before an upgrade or a move to another server.',
+    },
+};
+
 /** What may happen to Appwrite during the backup, & whether it's encrypted. */
 export function typeScreen(
     known: Partial<BackupChoice>,
@@ -22,10 +63,10 @@ export function typeScreen(
 ): Screen {
     const options = backupTypes.map((type) => ({
         type,
-        label: type.name,
-        detail: type.downtime,
+        label: typeTexts[type].name,
+        detail: typeTexts[type].downtime,
         // what scripts call it.
-        id: type.id,
+        id: type,
     }));
     const choice = new Choice<TypeOption>(
         options,
@@ -109,7 +150,7 @@ function drawTimes(
     let y = inner.y;
     for (const { type, estimate } of estimates) {
         const isSelected = type === selected;
-        canvas.text(inner.x, y, type.name, {
+        canvas.text(inner.x, y, typeTexts[type].name, {
             color: isSelected ? 'text' : 'muted',
             bold: isSelected,
         });
@@ -144,14 +185,12 @@ function drawTimes(
 }
 
 function describeTime(type: BackupType, estimate: Estimate | null): string {
-    if (type.interruption === 'none') return 'on all the time';
+    if (type === 'hot') return 'on all the time';
     if (!estimate) {
-        return type.interruption === 'pause'
-            ? 'waits until done'
-            : 'off until done';
+        return type === 'semi-hot' ? 'waits until done' : 'off until done';
     }
     const time = formatDuration(estimate.downtime);
-    return type.interruption === 'pause' ? `waits ${time}` : `off ${time}`;
+    return type === 'semi-hot' ? `waits ${time}` : `off ${time}`;
 }
 
 function drawThisBackup(
@@ -217,12 +256,13 @@ export function drawBenefits(
     rect: Rect,
     type: BackupType,
 ): void {
+    const { benefits, caution, advice } = typeTexts[type];
     const inner = canvas.panel(rect, 'What you get');
     const gap = canvas.size === 'small' ? 0 : 1;
     let y = inner.y;
-    for (const benefit of type.benefits) {
+    for (const benefit of benefits) {
         y = drawNote(canvas, below(inner, y), '✓', benefit);
     }
-    y = drawNote(canvas, below(inner, y + gap), '!', type.caution);
-    canvas.paragraph(below(inner, y + 1), type.advice, { color: 'muted' });
+    y = drawNote(canvas, below(inner, y + gap), '!', caution);
+    canvas.paragraph(below(inner, y + 1), advice, { color: 'muted' });
 }

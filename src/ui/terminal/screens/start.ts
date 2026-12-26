@@ -8,7 +8,7 @@ import {
     type Schedule,
 } from '../../../backup/schedule';
 import { checkSpace } from '../../../backup/space';
-import { backupTypes } from '../../../backup/types';
+import { backupType } from '../../../backup/types';
 import { sum } from '../../../backup/backup';
 import { formatDuration, formatShortTime, formatSize } from '../../../format';
 import {
@@ -21,7 +21,7 @@ import {
 } from '../../text';
 import type { CommandName, Overview } from '../../ui';
 import { columns, length, type Canvas, type Rect } from '../canvas';
-import { Choice, hasItems } from '../choice';
+import { Choice } from '../choice';
 import {
     drawBackups,
     drawContents,
@@ -43,6 +43,9 @@ interface CommandOption extends Option {
 
 /** How tall the sizes of the last weeks are, in large windows. */
 const sizeRows = 4;
+
+/** The type to start with. */
+const hot = backupType('hot');
 
 const week = 7 * 24 * 60 * 60 * 1000;
 
@@ -121,7 +124,7 @@ function commandOptions({
     install,
     backups,
     schedule,
-}: Overview): [CommandOption, ...CommandOption[]] {
+}: Overview): CommandOption[] {
     const backup: CommandOption = {
         command: 'backup',
         label: 'Back up',
@@ -134,7 +137,7 @@ function commandOptions({
         detail: schedule ? describeSchedule(schedule) : 'Off. Set it up once',
         key: 'D',
     };
-    const others: [CommandOption, CommandOption] = [
+    const others: CommandOption[] = [
         {
             command: 'restore',
             label: 'Restore',
@@ -186,8 +189,7 @@ function safety({ install, problem, backups, measure, schedule }: Overview): {
         };
     }
     if (!last) return { text: '! No backup yet', isFine: false };
-    const [hot] = backupTypes;
-    if (hot && measure && checkSpace(measure, install.databases, hot)) {
+    if (measure && checkSpace(measure, install.databases, hot)) {
         return {
             text: '! The disk may have no room for the next backup',
             isFine: false,
@@ -366,8 +368,7 @@ const drawPreview: Record<CommandName, Preview> = {
         );
 
         const inner = canvas.panel(lower, 'This backup');
-        const [hot] = backupTypes;
-        const estimate = hot && estimateBackup(hot, backups, bytes);
+        const estimate = estimateBackup(hot, backups, bytes);
         const size = estimate?.size ?? null;
         const facts: Fact[] = [
             {
@@ -413,7 +414,7 @@ const drawPreview: Record<CommandName, Preview> = {
         ];
         const row = drawFacts(canvas, inner, facts);
         if (!measure) return;
-        const shortage = hot && checkSpace(measure, databases, hot);
+        const shortage = checkSpace(measure, databases, hot);
         const { free } = measure.folder;
         drawDisk(
             canvas,
@@ -497,7 +498,7 @@ const drawPreview: Record<CommandName, Preview> = {
         const list = canvas.panel(upper, 'Encrypted backups', {
             right: String(encrypted.length),
         });
-        if (hasItems(encrypted)) drawBackups(canvas, list, encrypted);
+        if (encrypted.length) drawBackups(canvas, list, encrypted);
         else {
             canvas.paragraph(
                 list,

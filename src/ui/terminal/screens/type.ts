@@ -6,7 +6,7 @@ import { formatDuration, formatSize } from '../../../format';
 import { tasks } from '../../text';
 import type { BackupChoice, Overview } from '../../ui';
 import { below, columns, type Canvas, type Rect } from '../canvas';
-import { Choice, hasItems } from '../choice';
+import { Choice } from '../choice';
 import { drawFacts, drawNote, drawOptions, type Option } from '../panels';
 import { drawKey, type Screen } from '../window';
 
@@ -28,7 +28,6 @@ export function typeScreen(
         // what scripts call it.
         id: type.id,
     }));
-    if (!hasItems(options)) throw new Error('There are no backup types.');
     const choice = new Choice<TypeOption>(
         options,
         options.find(({ type }) => type === known.type),

@@ -14,6 +14,7 @@ export interface BackupType {
     interruption: 'none' | 'pause' | 'stop';
 }
 
+/** The one without downtime comes first. */
 export const backupTypes: BackupType[] = [
     {
         id: 'hot',
@@ -49,3 +50,7 @@ export const backupTypes: BackupType[] = [
         interruption: 'stop',
     },
 ];
+
+export function backupType(id: BackupType['id']): BackupType {
+    return backupTypes.find((type) => type.id === id)!;
+}

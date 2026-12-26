@@ -6,14 +6,15 @@ export class Choice<T> {
     #index: number;
 
     constructor(
-        readonly items: readonly [T, ...T[]],
-        selected: T = items[0],
+        /** At least one. */
+        readonly items: readonly T[],
+        selected?: T,
     ) {
-        this.#index = Math.max(0, items.indexOf(selected));
+        this.#index = selected ? items.indexOf(selected) : 0;
     }
 
     get selected(): T {
-        return this.items[this.#index] ?? this.items[0];
+        return this.items[this.#index]!;
     }
 
     select(item: T): void {
@@ -47,11 +48,4 @@ export class Choice<T> {
     #moveTo(index: number): void {
         this.#index = clamp(index, 0, this.items.length - 1);
     }
-}
-
-/** Whether a list isn't empty, for {@link Choice}. */
-export function hasItems<T>(
-    items: readonly T[],
-): items is readonly [T, ...T[]] {
-    return items.length > 0;
 }

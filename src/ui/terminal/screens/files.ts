@@ -4,7 +4,7 @@ import { sum } from '../../../backup/backup';
 import { formatShortTime, formatSize } from '../../../format';
 import { ago, tasks, timeSince, volumeLabel, type Fact } from '../../text';
 import { below, columns, wrap, type Canvas, type Rect } from '../canvas';
-import { Choice, hasItems } from '../choice';
+import { Choice } from '../choice';
 import {
     drawBackups,
     drawContents,
@@ -23,7 +23,6 @@ export function filesScreen(
     onChoose: (file: BackupFile) => void,
     onBack: () => void,
 ): Screen {
-    if (!hasItems(backups)) throw new Error('There are no backups to choose.');
     const choice = new Choice(backups);
     return {
         title: tasks[purpose],

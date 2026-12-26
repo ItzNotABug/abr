@@ -14,7 +14,7 @@ import {
     type DailyBackup,
 } from '../backup/schedule';
 import { checkSpace } from '../backup/space';
-import { backupTypes } from '../backup/types';
+import { backupType } from '../backup/types';
 import { requireDocker } from '../docker/docker';
 import { AbrError } from '../errors';
 import { formatSize } from '../format';
@@ -79,8 +79,8 @@ export async function schedule(
     const measured =
         overview.measure ??
         (await measureInstall(install, context.interrupt.signal));
-    const type = backupTypes.find(({ id }) => id === plan.type);
-    const shortage = type && checkSpace(measured, install.databases, type);
+    const type = backupType(plan.type);
+    const shortage = checkSpace(measured, install.databases, type);
     const lost = plan.encrypt ? [] : passphraseNote();
     writeSchedule(plan, passphrase, program, Bun.which('docker') ?? '');
     return {

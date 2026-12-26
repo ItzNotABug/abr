@@ -2,7 +2,7 @@ import type { BackupFile } from '../../../archive/backups';
 import { describe } from '../../../errors';
 import { ago } from '../../../format';
 import { tasks } from '../../text';
-import type { ErrorOptions, Report } from '../../ui';
+import type { Report } from '../../ui';
 import { below, type Canvas, type Rect } from '../canvas';
 import type { Job } from '../job';
 import { drawLastLog } from '../log';
@@ -115,16 +115,15 @@ function drawFinishedMap(
 export function errorScreen(
     error: unknown,
     job: Job | null,
-    { next = 'quit', canRetry }: ErrorOptions,
+    next: string,
     { backups, onClose }: Ending,
-    onRetry: () => void,
 ): Screen {
     const { message, nextStep } = describe(error);
     const failure = job && failures[job.command];
     const step = job?.current;
     const last = backups[0]?.createdAt;
-    const { hints, onKey } = closing(next, onClose);
     return {
+        ...closing(next, onClose),
         title: job ? tasks[job.command] : 'Error on',
         status(usual) {
             if (!failure) return usual;
@@ -162,14 +161,6 @@ export function errorScreen(
             const height = Math.min(10, body.y + body.height - y);
             if (height < 4) return;
             drawLastLog(canvas, { ...body, y, height }, job.log);
-        },
-        hints: () => [
-            ...(canRetry ? [{ key: 'R', action: 'restore again' }] : []),
-            ...hints(),
-        ],
-        onKey(key) {
-            if (canRetry && key.name === 'r') onRetry();
-            else onKey?.(key);
         },
     };
 }

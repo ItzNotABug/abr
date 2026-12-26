@@ -14,7 +14,6 @@ import { Cancelled } from '../../errors';
 import {
     type BackupChoice,
     type CommandName,
-    type ErrorOptions,
     type PassphrasePurpose,
     type Report,
     type Ui,
@@ -224,28 +223,14 @@ export class TerminalUi implements Ui {
         );
     }
 
-    async showError(
-        error: unknown,
-        options: ErrorOptions = {},
-    ): Promise<boolean> {
+    async showError(error: unknown, next = 'quit'): Promise<void> {
         const print = () => void this.#afterwards.showError(error);
         this.#receipts.push(print);
         this.window.setTitle(`Failed, ${serverName}`);
         this.window.notify('That didn’t work');
-        let again = false;
         await this.#acknowledge((onClose) =>
-            errorScreen(
-                error,
-                this.#job,
-                options,
-                this.#ending(onClose),
-                () => {
-                    again = true;
-                    onClose();
-                },
-            ),
+            errorScreen(error, this.#job, next, this.#ending(onClose)),
         );
-        return again;
     }
 
     #ending(onClose: () => void) {

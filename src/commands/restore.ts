@@ -1,6 +1,6 @@
 import { pickBackup } from './pick';
 import { appwriteDir } from '../appwrite/compose';
-import { insideOf, isUnfinished } from '../appwrite/install';
+import { insideOf } from '../appwrite/install';
 import { requireHelper } from '../docker/helper';
 import type { BackupContents } from '../archive/reader';
 import { type BackupFile } from '../archive/backups';
@@ -65,22 +65,8 @@ export async function restore(
             plan = await planRestore(file, contents, options);
         }
 
-        const startedAt = Date.now();
-        for (let isFirst = true; ; isFirst = false) {
-            ui.begin('restore');
-            try {
-                const result = await restoreBackup(plan, options);
-                if (!isFirst) result.downtime = Date.now() - startedAt;
-                return report(plan, result);
-            } catch (error) {
-                // the person already agreed to it, & Appwrite is off until it works.
-                if (interrupt.signal.aborted || !isUnfinished()) throw error;
-                if (!(await ui.showError(error, { canRetry: true }))) {
-                    throw new Cancelled();
-                }
-            }
-            plan = await planRestore(file, contents, options);
-        }
+        ui.begin('restore');
+        return report(plan, await restoreBackup(plan, options));
     } finally {
         await removeNewFolder();
     }
@@ -145,7 +131,7 @@ async function backUpFirst(context: Context): Promise<BackupFile | null> {
     } catch (error) {
         if (error instanceof Cancelled) return null;
         if (!(error instanceof AbrError)) throw error;
-        await context.ui.showError(error, { next });
+        await context.ui.showError(error, next);
         return null;
     }
 }

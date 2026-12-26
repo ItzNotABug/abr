@@ -160,11 +160,10 @@ export class PlainUi implements Ui {
         if (command) print(`${command.purpose}\n${command.line}`);
     }
 
-    async showError(error: unknown): Promise<false> {
+    async showError(error: unknown): Promise<void> {
         const { message, nextStep } = describe(error);
         console.error(`Error: ${message}`);
         if (nextStep) console.error(nextStep);
-        return false;
     }
 
     close(): void {}

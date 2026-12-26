@@ -35,13 +35,6 @@ export interface Report {
     saved?: BackupFile;
 }
 
-export interface ErrorOptions {
-    /** What comes after it, if ABR doesn't end. */
-    next?: string;
-    /** Whether doing it again right away makes sense. */
-    canRetry?: boolean;
-}
-
 /**
  * What a person sees & answers. The commands & the engine only know this,
  * so the same code runs on a full screen, as plain text in cron, & in tests.
@@ -101,7 +94,7 @@ export interface Ui extends Progress {
     /** @param next what comes after it, if ABR doesn't end. */
     showReport(report: Report, next?: string): Promise<void>;
     /** @returns whether to do it again. */
-    showError(error: unknown, options?: ErrorOptions): Promise<boolean>;
+    showError(error: unknown, next?: string): Promise<void>;
     /** Gives the terminal back. Must work at any moment, also twice. */
     close(): void;
 }

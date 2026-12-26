@@ -4,6 +4,7 @@ import {
     isRunning,
     pausedServices,
     Stack,
+    unpauseCommand,
     waitUntilUp,
 } from '../appwrite/stack';
 import { redisVolume } from '../appwrite/volumes';
@@ -246,7 +247,7 @@ async function requireNotPaused(): Promise<void> {
     if (!(await pausedServices()).length) return;
     throw new AbrError(
         'Appwrite is paused, probably by a backup that was killed.',
-        `Run "docker compose unpause" in ${appwriteDir()}, then try again.`,
+        `Run "${unpauseCommand}" in ${appwriteDir()}, then try again.`,
     );
 }
 

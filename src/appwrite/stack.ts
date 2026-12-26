@@ -1,6 +1,10 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { compose } from './compose';
 
+/** For people. Without names, Compose stops at the first container that isn't paused. */
+export const unpauseCommand =
+    'docker compose unpause $(docker compose ps --services --status paused)';
+
 /** Stops or pauses the install's containers for a backup and brings back the ones that were running. */
 export class Stack {
     #state: 'running' | 'paused' | 'stopped' = 'running';
@@ -10,7 +14,7 @@ export class Stack {
     get recoveryCommand(): string | null {
         if (this.#state === 'running') return null;
         return this.#state === 'paused'
-            ? 'docker compose unpause'
+            ? unpauseCommand
             : 'docker compose up -d';
     }
 

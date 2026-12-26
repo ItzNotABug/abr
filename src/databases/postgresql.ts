@@ -17,6 +17,7 @@ export class PostgreSQL extends DatabaseEngine {
                 PGPASSWORD: live.env.POSTGRES_PASSWORD ?? '',
             },
             script: `copy=/snapshot/$(realpath -m --relative-to=${live.mountPoint} "$PGDATA")
+[[ $copy != */..* ]] || { echo 'its data is outside of its volume.' >&2; exit 1; }
 pg_basebackup --pgdata="$copy" --checkpoint=fast
 # every file against the server's checksums, & that its log is complete.
 pg_verifybackup --quiet "$copy"

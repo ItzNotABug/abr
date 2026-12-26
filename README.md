@@ -14,7 +14,7 @@ Works with Appwrite 1.8 and later, on MariaDB, MongoDB or PostgreSQL, with or wi
 You'll need Docker with Compose, on 64-bit Linux (not Alpine) or a Mac with Apple silicon. This README is for the beta:
 
 ```shell
-bun install -g @itznotabug/abr@beta
+bun install -g @itznotabug/abr
 ```
 
 npm works too. Neither is needed afterwards, ABR is one program that runs on its own.

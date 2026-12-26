@@ -1,19 +1,21 @@
 import * as fs from 'node:fs';
-import type { BackupType } from '../backup/types';
+
+/** What happens to Appwrite during a backup: it keeps running, is paused or is stopped. */
+export const backupTypes = ['hot', 'semi-hot', 'cold'] as const;
+
+export type BackupType = (typeof backupTypes)[number];
 
 /** What's known about a backup without opening it, from a small file next to it. It holds no secrets. */
 export interface BackupDetails {
     /** Appwrite's version. */
     appwrite: string;
-    type: BackupType['id'];
+    type: BackupType;
     /** The bytes of each volume on the server. */
     volumes: Record<string, number>;
     /** How long it took, in milliseconds. */
     duration: number;
     downtime: number;
-    /** How much was read while the file was written & how long that took, to estimate the next one. */
-    writing: { bytes: number; duration: number };
-    /** Whether `--keep` made it, & may delete it one day. */
+    /** Whether a schedule made it, so that `--keep` may delete it. */
     scheduled?: boolean;
 }
 
@@ -33,15 +35,13 @@ export function writeDetails(file: string, details: BackupDetails): void {
     });
 }
 
-/** People can edit or cut off the file, & screens calculate with it. */
+/** The file may be edited or cut off, and screens calculate with its numbers. */
 function isDetails(value: Partial<BackupDetails> | null): boolean {
     return (
         typeof value?.appwrite === 'string' &&
         typeof value.type === 'string' &&
         typeof value.duration === 'number' &&
         typeof value.downtime === 'number' &&
-        typeof value.writing?.bytes === 'number' &&
-        typeof value.writing.duration === 'number' &&
         typeof value.volumes === 'object' &&
         Object.values(value.volumes ?? {}).every(
             (size) => typeof size === 'number',

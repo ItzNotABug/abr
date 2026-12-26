@@ -1,18 +1,18 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { BackupFile } from '../archive/library';
-import { backupTypes, type BackupType } from './types';
+import type { BackupFile } from '../archive/backups';
+import { backupTypes, type BackupType } from '../archive/details';
 
 /** Cron reads every file in this folder, but only those without a dot in their name. */
 export const cronFile = '/etc/cron.d/abr';
 export const passphraseFile = '/etc/abr-passphrase';
 export const logFile = '/var/log/abr.log';
 
-/** What a person decides about the backup of every day. */
+/** The settings of the daily backup. */
 export interface DailyBackup {
     /** In the server's time zone, e.g. `03:00`. */
     daily: string;
-    type: BackupType['id'];
+    type: BackupType;
     encrypt: boolean;
     /** How many of them stay. */
     keep: number;
@@ -39,7 +39,7 @@ export interface Schedule extends DailyBackup {
 }
 
 /**
- * What cron reads. The paths are variables, which cron takes as they are: in a command, `%` would end the line &
+ * What cron reads. The paths are variables, which cron takes as they are: in a command, `%` would end the line and
  * quotes would need more quotes.
  */
 export function cronText(
@@ -51,7 +51,7 @@ export function cronText(
     const [hour, minute] = daily.split(':').map(Number);
     const passphrase = `ABR_GPG_PASSPHRASE="$(cat ${passphraseFile})" `;
     const options = `--type ${type} --${encrypt ? '' : 'no-'}encrypt --keep ${keep}`;
-    return `# Written by "abr schedule", which also changes it & turns it off.
+    return `# Written by "abr schedule", which also changes it and turns it off.
 PATH=${path.dirname(docker)}:/usr/local/bin:/usr/bin:/bin
 ABR_FOLDER=${folder}
 ABR_PROGRAM=${program}
@@ -68,13 +68,13 @@ export function parseCron(
         /^(\d+) (\d+) \* \* \* root .* --type (\S+) --(no-)?encrypt --keep (\d+)/m.exec(
             text,
         ) ?? [];
-    const type = backupTypes.find((known) => known.id === id)?.id;
+    const type = backupTypes.find((known) => known === id);
     if (!folder || !type) return null;
     const daily = `${hour.padStart(2, '0')}:${minute.padStart(2, '0')}`;
     return { folder, daily, type, encrypt: !no, keep: Number(keep) };
 }
 
-/** The schedule of this server, going by its files & the backups in this folder. */
+/** The schedule of this server, going by its files and the backups in this folder. */
 export function readSchedule(backups: BackupFile[]): Schedule | null {
     if (!fs.existsSync(cronFile)) return null;
     const known = parseCron(fs.readFileSync(cronFile, 'utf8'));
@@ -103,13 +103,13 @@ export function checkLast(
         ({ createdAt, details }) =>
             createdAt &&
             createdAt >= last &&
-            // only root can read the details, so for others any backup counts.
+            // only root can read the details, so without them any backup counts.
             (!details || details.scheduled),
     );
     return worked ? 'worked' : 'missing';
 }
 
-/** The last time it was due & the next one. */
+/** The last time it was due and the next one. */
 export function runTimes(daily: string, now = new Date()) {
     const [hours, minutes] = daily.split(':').map(Number);
     const at = (days: number) => {
@@ -130,14 +130,13 @@ export function writeSchedule(
     program: string,
     docker: string,
 ): void {
-    if (!plan.encrypt) fs.rmSync(passphraseFile, { force: true });
     if (passphrase) replace(passphraseFile, passphrase, 0o600);
     replace(cronFile, cronText(plan, process.cwd(), program, docker), 0o644);
 }
 
+/** The passphrase stays: its file may be the only copy, and encrypted backups need it. */
 export function removeSchedule(): void {
     fs.rmSync(cronFile, { force: true });
-    fs.rmSync(passphraseFile, { force: true });
 }
 
 /** In one step, so that nothing ever reads half of it. */

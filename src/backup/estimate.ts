@@ -1,7 +1,7 @@
-import type { BackupFile } from '../archive/library';
-import type { BackupType } from './types';
+import type { BackupFile } from '../archive/backups';
+import type { BackupType } from '../archive/details';
 
-/** What the next backup probably needs, going by earlier ones. */
+/** What the next backup probably needs, going by the last one. */
 export interface Estimate {
     /** Of the file, `null` if there's no backup of this type yet. */
     size: number | null;
@@ -11,7 +11,7 @@ export interface Estimate {
 }
 
 /**
- * Estimates a backup from the last one of its type, or from how fast the last one of any type was written.
+ * Estimates a backup from the last one of its type, or else from the last one of any type.
  *
  * @param bytes in the volumes now, `null` while they're measured.
  * @returns `null` if no backup here has its details.
@@ -21,19 +21,20 @@ export function estimateBackup(
     backups: BackupFile[],
     bytes: number | null,
 ): Estimate | null {
-    const last = backups.find(({ details }) => details?.type === type.id);
-    if (last?.details) {
-        const { duration, downtime } = last.details;
-        return { size: last.size, duration, downtime };
+    const same = backups.find(({ details }) => details?.type === type);
+    if (same?.details) {
+        const { duration, downtime } = same.details;
+        return { size: same.size, duration, downtime };
     }
 
-    const writing = backups.find(({ details }) => details)?.details?.writing;
-    if (!writing?.bytes || !writing.duration || bytes === null) return null;
-    const duration = (bytes / writing.bytes) * writing.duration;
+    const last = backups.find(({ details }) => details)?.details;
+    if (!last || bytes === null) return null;
+    const duration =
+        (bytes / Math.sumPrecise(Object.values(last.volumes))) * last.duration;
     return {
         size: null,
         duration,
-        downtime: type.interruption === 'none' ? 0 : duration,
+        downtime: type === 'hot' ? 0 : duration,
     };
 }
 

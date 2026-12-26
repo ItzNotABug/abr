@@ -1,4 +1,4 @@
-import { backupsDir } from '../../../archive/library';
+import { backupsDir, shareable } from '../../../archive/backups';
 import { estimateBackup, roomForBackups } from '../../../backup/estimate';
 import {
     cronFile,
@@ -8,28 +8,31 @@ import {
     type Schedule,
 } from '../../../backup/schedule';
 import { checkSpace } from '../../../backup/space';
-import { backupTypes } from '../../../backup/types';
-import { sum } from '../../../backup/backup';
-import { formatDuration, formatShortTime, formatSize } from '../../../format';
-import { ago, plural, shareable, timeSince, until } from '../../text';
-import type { CommandName, Overview } from '../../ui';
-import { columns, length, type Canvas, type Rect } from '../canvas';
-import { Choice, hasItems } from '../choice';
+import {
+    ago,
+    formatDuration,
+    formatSize,
+    plural,
+    until,
+} from '../../../format';
+import type { Overview } from '../../../overview';
+import { serverName } from '../../text';
+import type { CommandName, Fact } from '../../ui';
+import { columns, textWidth, type Canvas, type Rect } from '../canvas';
+import { Choice } from '../choice';
 import {
     drawBackups,
-    drawContents,
-    drawDisk,
-    drawFacts,
     drawHistory,
     drawHistoryAxis,
     drawSizes,
-    drawOptions,
-    drawVolumes,
-    type Fact,
-    type Option,
-} from '../panels';
-import { serverName, type Screen } from '../window';
-import { drawDay, drawKept } from './schedule';
+} from '../parts/backups';
+import { drawDisk } from '../parts/disk';
+import { drawFacts } from '../parts/facts';
+import { drawFile } from '../parts/file';
+import { drawOptions, type Option } from '../parts/options';
+import { drawDay, drawKept } from '../parts/schedule';
+import { drawVolumes } from '../parts/volumes';
+import type { Screen } from '../window';
 
 interface CommandOption extends Option {
     command: CommandName;
@@ -40,7 +43,7 @@ const sizeRows = 4;
 
 const week = 7 * 24 * 60 * 60 * 1000;
 
-/** The first screen: whether everything is fine, what one can do & what that would mean. */
+/** The first screen: whether everything is fine, the commands, and a preview of the selected one. */
 export function startScreen(
     overview: Overview,
     onChoose: (command: CommandName) => void,
@@ -66,7 +69,7 @@ export function startScreen(
             const { history, facts } = {
                 small: { history: 0, facts: 7 },
                 medium: { history: 3, facts: 7 },
-                large: { history: sizeRows + 2, facts: 9 },
+                large: { history: sizeRows + 2, facts: 8 },
             }[size];
             const content =
                 Math.max(history + overview.backups.length, facts) + 3;
@@ -94,7 +97,6 @@ export function startScreen(
         hints: () => [
             { key: '↑↓', action: 'choose' },
             { key: 'Enter', action: choice.selected.label.toLowerCase() },
-            { key: '?', action: 'all keys' },
             { key: 'Q', action: 'quit' },
         ],
         onKey(key) {
@@ -115,7 +117,7 @@ function commandOptions({
     install,
     backups,
     schedule,
-}: Overview): [CommandOption, ...CommandOption[]] {
+}: Overview): CommandOption[] {
     const backup: CommandOption = {
         command: 'backup',
         label: 'Back up',
@@ -128,7 +130,7 @@ function commandOptions({
         detail: schedule ? describeSchedule(schedule) : 'Off. Set it up once',
         key: 'D',
     };
-    const others: [CommandOption, CommandOption] = [
+    const others: CommandOption[] = [
         {
             command: 'restore',
             label: 'Restore',
@@ -159,8 +161,14 @@ function describeSchedule({ state, daily, folder }: Schedule): string {
     return states[state];
 }
 
-/** Whether there's a backup to fall back on, the reason people open ABR. */
-function safety({ install, problem, backups, measure, schedule }: Overview): {
+/** How safe the data is: the last and the next backup, or what's wrong with them. */
+function backupState({
+    install,
+    problem,
+    backups,
+    usage,
+    schedule,
+}: Overview): {
     text: string;
     isFine: boolean;
 } {
@@ -180,8 +188,7 @@ function safety({ install, problem, backups, measure, schedule }: Overview): {
         };
     }
     if (!last) return { text: '! No backup yet', isFine: false };
-    const [hot] = backupTypes;
-    if (hot && measure && checkSpace(measure, install.databases, hot)) {
+    if (usage && checkSpace(usage, install.databases, 'hot')) {
         return {
             text: '! The disk may have no room for the next backup',
             isFine: false,
@@ -232,9 +239,9 @@ function describeStack({ install, stack, problem }: Overview): {
     };
 }
 
-function describeRoom({ measure, backups }: Overview): string {
-    if (!measure) return '';
-    const { free } = measure.folder;
+function describeRoom({ usage, backups }: Overview): string {
+    if (!usage) return '';
+    const { free } = usage.folder;
     const last = backups[0];
     const more = last ? roomForBackups(free, last.size) : 0;
     return `${formatSize(free)} free${more ? `, room for about ${more} more backups` : ''}`;
@@ -244,15 +251,18 @@ function drawHeader(canvas: Canvas, overview: Overview): void {
     canvas.large(1, 1, 'ABR', 'accent');
     const x = 19;
     const end = canvas.width - 1;
-    const { text, isFine } = safety(overview);
-    // the usual accident is the wrong terminal tab, so where one is stands out too.
+    const { text, isFine } = backupState(overview);
+    // terminal tabs are easy to mix up, so the server and the folder stand out too.
     const folder = process.cwd();
-    const isLong = length(folder) > 40;
-    const place = Math.max(length(serverName), isLong ? 0 : length(folder));
+    const isLong = textWidth(folder) > 40;
+    const place = Math.max(
+        textWidth(serverName),
+        isLong ? 0 : textWidth(folder),
+    );
     canvas.text(x, 1, text, {
         bold: true,
         color: isFine ? 'text' : 'warn',
-        max: end - x - length(serverName) - 2,
+        max: end - x - textWidth(serverName) - 2,
     });
     canvas.textRight(end, 1, serverName, { bold: true });
     if (!isLong) canvas.textRight(end, 2, folder, { color: 'soft' });
@@ -284,13 +294,13 @@ function drawShortHeader(canvas: Canvas, overview: Overview): void {
           })
         : x;
     canvas.text(start, 0, text, { on, max: end - start });
-    const state = safety(overview);
+    const state = backupState(overview);
     // a problem needs the whole row.
     const room = state.isFine ? describeRoom(overview) : '';
     canvas.text(1, 2, state.text, {
         bold: true,
         color: state.isFine ? 'text' : 'warn',
-        max: end - 1 - length(room) - 2,
+        max: end - 1 - textWidth(room) - 2,
     });
     canvas.textRight(end, 2, room, { color: 'muted' });
 }
@@ -304,7 +314,7 @@ function drawBackupsPanel(
     const inner = canvas.panel(rect, 'Backups', {
         // a long folder is left out, but not the number.
         right:
-            length(inWords) + 16 <= rect.width
+            textWidth(inWords) + 16 <= rect.width
                 ? inWords
                 : String(backups.length),
     });
@@ -337,14 +347,13 @@ type Preview = (
     overview: Overview,
 ) => void;
 
-/** What each choice means, before one takes it. */
+/** What each command would do, drawn while it's selected. */
 const drawPreview: Record<CommandName, Preview> = {
-    backup(canvas, upper, lower, { install, measure, backups }) {
+    backup(canvas, upper, lower, { install, usage, backups }) {
         if (!install) return;
         const { volumes, databases } = install;
         const isSmall = canvas.size === 'small';
-        const isLarge = canvas.size === 'large';
-        const bytes = measure && sum(measure.sizes.values());
+        const bytes = usage && Math.sumPrecise(usage.sizes.values());
         drawVolumes(
             canvas,
             canvas.panel(upper, 'What gets saved', {
@@ -355,13 +364,12 @@ const drawPreview: Record<CommandName, Preview> = {
                       : `${formatSize(bytes)} in ${plural(volumes.length, 'volume')}`,
             }),
             volumes,
-            measure?.sizes ?? null,
+            usage?.sizes ?? null,
             backups[0],
         );
 
         const inner = canvas.panel(lower, 'This backup');
-        const [hot] = backupTypes;
-        const estimate = hot && estimateBackup(hot, backups, bytes);
+        const estimate = estimateBackup('hot', backups, bytes);
         const size = estimate?.size ?? null;
         const facts: Fact[] = [
             {
@@ -370,49 +378,27 @@ const drawPreview: Record<CommandName, Preview> = {
                     ? `about ${formatSize(size)}${isSmall ? '' : ', like the last one'}`
                     : 'known afterwards',
             },
-            ...(estimate
-                ? [
-                      {
-                          label: 'Time',
-                          value: `about ${formatDuration(estimate.duration)}`,
-                      },
-                  ]
-                : []),
-            {
-                label: 'Downtime',
-                value: isSmall ? 'none' : 'none, unless you want it',
-            },
-            ...(isSmall
-                ? []
-                : [
-                      {
-                          label: 'Left out',
-                          value: 'caches and ClickHouse’s own logs',
-                      },
-                  ]),
-            ...(isLarge
-                ? [
-                      {
-                          label: 'Steps',
-                          value: [
-                              ...databases.map(
-                                  ({ engine }) =>
-                                      `${engine.method} ${engine.name}`,
-                              ),
-                              'write the file',
-                          ].join(', '),
-                      },
-                  ]
-                : []),
         ];
+        if (estimate) {
+            const value = `about ${formatDuration(estimate.duration)}`;
+            facts.push({ label: 'Time', value });
+        }
+        facts.push({
+            label: 'Downtime',
+            value: isSmall ? 'none' : 'none, unless you want it',
+        });
+        if (!isSmall) {
+            const value = 'caches and ClickHouse’s own logs';
+            facts.push({ label: 'Left out', value });
+        }
         const row = drawFacts(canvas, inner, facts);
-        if (!measure) return;
-        const shortage = hot && checkSpace(measure, databases, hot);
-        const { free } = measure.folder;
+        if (!usage) return;
+        const shortage = checkSpace(usage, databases, 'hot');
+        const { free } = usage.folder;
         drawDisk(
             canvas,
             { ...inner, y: isSmall ? row : row + 1 },
-            measure.folder,
+            usage.folder,
             {
                 added: size ?? 0,
                 isTight: Boolean(shortage),
@@ -438,80 +424,23 @@ const drawPreview: Record<CommandName, Preview> = {
 
     restore(canvas, upper, lower, { install, backups }) {
         const [newest] = backups;
-        if (!newest) {
-            canvas.paragraph(
-                canvas.panel(upper, 'Restore'),
-                'ABR looks for backups in the backups folder next to appwrite. Copy one there first.',
-                { color: 'soft' },
-            );
-            canvas.panel(lower, '');
-            return;
-        }
-        const { createdAt, details, size, encrypted } = newest;
-        const map = canvas.panel(upper, 'The newest backup', {
-            right: createdAt ? formatShortTime(createdAt).trim() : undefined,
-        });
-        if (details) {
-            drawContents(canvas, map, new Map(Object.entries(details.volumes)));
-        } else {
-            canvas.paragraph(
-                map,
-                encrypted
-                    ? `${formatSize(size)}. What’s in it shows after the passphrase.`
-                    : `${formatSize(size)}. What’s in it shows after a check.`,
-                { color: 'soft' },
-            );
-        }
-        drawFacts(canvas, canvas.panel(lower, 'This restore'), [
-            ...(install && createdAt
-                ? [
-                      {
-                          label: 'You lose',
-                          value: `${timeSince(createdAt)} of changes`,
-                          color: 'warn' as const,
-                      },
-                  ]
-                : []),
-            {
-                label: 'Downtime',
-                value: 'until it’s done',
-            },
-            ...(encrypted
-                ? [{ label: 'Asks for', value: 'the backup’s passphrase' }]
-                : []),
-            {
-                label: 'First',
-                value: 'you choose a backup, ABR checks it and asks again',
-            },
-        ]);
+        const rect = { ...upper, height: upper.height + lower.height };
+        if (newest) return drawFile(canvas, rect, newest, 'restore', install);
+        canvas.paragraph(
+            canvas.panel(rect, 'Restore'),
+            'ABR looks for backups in the backups folder next to appwrite. Copy one there first.',
+            { color: 'soft' },
+        );
     },
 
     share(canvas, upper, lower, { backups }) {
-        const encrypted = shareable(backups);
-        const list = canvas.panel(upper, 'Encrypted backups', {
-            right: String(encrypted.length),
-        });
-        if (hasItems(encrypted)) drawBackups(canvas, list, encrypted);
-        else {
-            canvas.paragraph(
-                list,
-                'Only encrypted backups can be shared, as the link goes through Cloudflare. Make one first.',
-                { color: 'warn' },
-            );
-        }
-        drawFacts(canvas, canvas.panel(lower, 'This link'), [
-            {
-                label: 'Open for',
-                value: '15 minutes',
-            },
-            {
-                label: 'They need',
-                value: 'link, password and the backup’s passphrase',
-            },
-            {
-                label: 'Through',
-                value: 'Cloudflare, opens no port',
-            },
-        ]);
+        const [newest] = shareable(backups);
+        const rect = { ...upper, height: upper.height + lower.height };
+        if (newest) return drawFile(canvas, rect, newest, 'share', null);
+        canvas.paragraph(
+            canvas.panel(rect, 'Share'),
+            'Only encrypted backups can be shared, as the link goes through Cloudflare. Make one first.',
+            { color: 'warn' },
+        );
     },
 };

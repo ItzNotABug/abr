@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { checkedCopy } from '../src/databases/engine';
 
-/** Runs a copy with these tables on the server before & after it, & these in it. */
+/** Runs a copy with these tables on the server before and after it, and these in it. */
 function copy(before: string[], after: string[], copied: string[]) {
     const print = (lines: string[]) => `printf '%s\\n' ${lines.join(' ')}`;
     const { status, stderr } = spawnSync(
@@ -28,7 +28,7 @@ test('tables that came or went during the copy don’t count', () => {
     expect(copy(['a', 'gone'], ['a', 'new'], ['a']).isFine).toBe(true);
 });
 
-test('a copy without one of the tables fails & names it', () => {
+test('a copy without one of the tables fails and names it', () => {
     const { isFine, stderr } = copy(['a', 'b'], ['a', 'b'], ['a']);
     expect(isFine).toBe(false);
     expect(stderr).toContain('1 of 2 tables are missing in the copy, e.g. b.');

@@ -1,18 +1,22 @@
-import { formatClock, formatDuration, formatSize } from '../../../format';
-import { plural, tasks, timeLeft } from '../../text';
-import { below, length, type Canvas, type Rect } from '../canvas';
-import type { Job, Step } from '../job';
-import { drawLastLog, drawWholeLog } from '../log';
-import { drawMovingMap } from '../map';
-import { drawNote } from '../panels';
-import type { Screen, Status } from '../window';
+import {
+    formatClock,
+    formatDuration,
+    formatSize,
+    plural,
+    timeLeft,
+} from '../../../format';
+import type { Job, Step } from '../../job';
+import { tasks } from '../../text';
+import { below, textWidth, type Canvas, type Rect } from '../canvas';
+import { drawLastLog, drawWarnings, drawWholeLog } from '../parts/log';
+import { drawMovingMap } from '../parts/map';
+import type { Screen } from '../window';
 
-/** A command at work: how far the whole job is, what's done of each volume & what happened so far. */
-export function progressScreen(job: Job, status: () => Status): Screen {
+/** A command at work: how far the whole job is, what's done of each volume and what happened so far. */
+export function progressScreen(job: Job): Screen {
     let isLogOpen = false;
     return {
         title: tasks[job.command],
-        status,
         draw(canvas, body) {
             job.tick();
             if (isLogOpen) return drawWholeLog(canvas, body, job.log);
@@ -41,7 +45,6 @@ export function progressScreen(job: Job, status: () => Status): Screen {
                           : 'stop, Appwrite starts again',
             },
             { key: 'L', action: isLogOpen ? 'close the log' : 'whole log' },
-            { key: '?', action: 'all keys' },
         ],
         onKey({ name }) {
             if (name === 'l') isLogOpen = !isLogOpen;
@@ -50,14 +53,14 @@ export function progressScreen(job: Job, status: () => Status): Screen {
     };
 }
 
-/** What a person wants to know first, in words. */
-function headline({ command, share, elapsed, state }: Job): string {
+/** How long it still takes, or what it waits for. */
+function headline({ command, fraction, elapsed, state }: Job): string {
     if (state === 'starting') {
         return `${command === 'restore' ? 'Data is back' : 'The file is saved'}. Waiting until Appwrite answers`;
     }
-    if (share === null) return 'This takes a few seconds';
-    if (share >= 1) return 'Almost done';
-    return timeLeft(elapsed, share) || 'Getting going';
+    if (fraction === null) return 'This takes a few seconds';
+    if (fraction >= 1) return 'Almost done';
+    return timeLeft(elapsed, fraction) || 'Getting going';
 }
 
 function amountText({ amounts }: Job): string {
@@ -72,7 +75,7 @@ function mainNumber({ percent, state, offSince }: Job): string {
     return percent === null ? '' : `${percent}%`;
 }
 
-/** The large number with its words, & the speed on the right. Returns the row for the steps. */
+/** The large number with its words, and the speed on the right. Returns the row for the steps. */
 function drawNumber(canvas: Canvas, rect: Rect, job: Job): number {
     const { x, y, width } = rect;
     const number = mainNumber(job);
@@ -122,11 +125,11 @@ function drawNumberLine(canvas: Canvas, rect: Rect, job: Job): number {
             ? `${formatSize(speed)}/s`
             : formatDuration(Date.now() - job.startedAt);
     const amount = amountText(job);
-    const room = x + rect.width - next - 3 - length(right) - 2;
-    if (amount && length(amount) <= room) {
+    const room = x + rect.width - next - 3 - textWidth(right) - 2;
+    if (amount && textWidth(amount) <= room) {
         canvas.text(next + 3, y, amount, { color: 'soft' });
     }
-    // the time off is there already.
+    // while Appwrite starts, the main number is a time already.
     if (job.state !== 'starting') {
         canvas.textRight(x + rect.width, y, right, { color: 'muted' });
     }
@@ -167,7 +170,7 @@ function drawSteps(canvas: Canvas, { x, y, width }: Rect, steps: Step[]): void {
         [...doneShort, ...now, ...laterShort],
     ];
     const lengthOf = (labels: Label[]) =>
-        labels.reduce((all, { text }) => all + length(text) + 5, -3);
+        labels.reduce((all, { text }) => all + textWidth(text) + 5, -3);
     const fitting =
         variants.find((labels) => lengthOf(labels) <= width) ??
         variants.at(-1) ??
@@ -213,19 +216,4 @@ function drawVolumesPanel(canvas: Canvas, rect: Rect, job: Job): void {
             : 'They show up here once ABR knows their sizes.',
         { color: 'muted' },
     );
-}
-
-/** The newest warnings in full, above everything that moves. Returns the row after them. */
-export function drawWarnings(
-    canvas: Canvas,
-    rect: Rect,
-    { log }: Job,
-    most: number,
-): number {
-    const warnings = log.filter(({ isWarning }) => isWarning).slice(-most);
-    const y = warnings.reduce(
-        (row, { text }) => drawNote(canvas, below(rect, row), '!', text),
-        rect.y,
-    );
-    return y > rect.y && canvas.size !== 'small' ? y + 1 : y;
 }

@@ -1,18 +1,18 @@
 import { version } from '../package.json';
 import { help, parseCommand, type Command } from './arguments';
 import { backup } from './commands/backup';
+import type { Context } from './commands/context';
 import { restore } from './commands/restore';
 import { schedule } from './commands/schedule';
 import { share } from './commands/share';
 import { start } from './commands/start';
-import type { Context } from './commands/context';
 import { releaseLock } from './docker/lock';
-import { Interrupted } from './errors';
+import { Cancelled, Interrupted } from './errors';
 import { Interrupt } from './interrupt';
 import { PlainUi } from './ui/plain';
-import { Cancelled, type Report, type Ui } from './ui/ui';
+import type { Report, Ui } from './ui/ui';
 
-/** Runs the command line & returns the exit code: 0 only if everything worked. */
+/** Runs the command line and returns the exit code: 0 only if everything worked. */
 async function main(args: string[]): Promise<number> {
     const interrupt = new Interrupt();
     interrupt.listen();
@@ -26,9 +26,9 @@ async function main(args: string[]): Promise<number> {
         }
 
         ui = await openUi(interrupt);
-        // forced exits & crashes have to give the terminal back too.
+        // forced exits and crashes have to give the terminal back too.
         interrupt.onForce(() => ui.close());
-        process.on('uncaughtExceptionMonitor', () => ui.close());
+        process.on('uncaughtExceptionMonitor', () => void ui.close());
 
         const report = await run(command, { ui, interrupt });
         releaseLock();
@@ -41,7 +41,7 @@ async function main(args: string[]): Promise<number> {
         await ui.showError(error);
         return 1;
     } finally {
-        ui.close();
+        await ui.close();
     }
 }
 
@@ -70,7 +70,7 @@ async function openUi(interrupt: Interrupt): Promise<Ui> {
         process.stdout.isTTY &&
         process.env.TERM !== 'dumb';
     if (!isTerminal) return new PlainUi();
-    // only loaded when it's needed.
+    // loads OpenTUI, which plain text doesn't need.
     const { TerminalUi } = await import('./ui/terminal/terminal');
     return TerminalUi.open(interrupt);
 }

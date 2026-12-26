@@ -1,9 +1,9 @@
 import { UsageError } from '../errors';
-import { plural } from '../ui/text';
-import type { Report } from '../ui/ui';
+import { plural } from '../format';
 import { parseLifetime, startShare } from '../share/share';
+import type { Report } from '../ui/ui';
 import type { Context } from './context';
-import { pickBackup } from './restore';
+import { pickBackup } from './pick';
 
 export interface ShareCommand {
     file?: string;
@@ -11,7 +11,7 @@ export interface ShareCommand {
     expires?: string;
 }
 
-/** `abr share`: needs no Docker & no lock, as backups & restores never change finished backups. */
+/** `abr share`: needs no Docker and no lock, as backups and restores never change finished backups. */
 export async function share(
     { file, expires = '15m' }: ShareCommand,
     { ui, interrupt }: Context,
@@ -26,11 +26,12 @@ export async function share(
 
     const backup = await pickBackup(file, 'share', ui);
     ui.begin('share');
+    ui.plan(['Connect to Cloudflare']);
+    ui.next();
     const running = await startShare(
         backup,
         lifetime,
         interrupt.signal,
-        ui,
         (download) => ui.downloadChanged(download),
     );
     ui.showShare(running);
@@ -45,8 +46,11 @@ export async function share(
                 ? 'The link expired'
                 : 'The link is switched off',
         facts: [
-            ['File', backup.name],
-            ['Downloads', plural(finished.length, 'finished download')],
+            { label: 'File', value: backup.name },
+            {
+                label: 'Downloads',
+                value: plural(finished.length, 'finished download'),
+            },
         ],
         notes: [],
     };

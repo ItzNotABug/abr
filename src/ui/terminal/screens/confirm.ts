@@ -1,23 +1,22 @@
-import type { BackupFile } from '../../../archive/library';
-import { sum } from '../../../backup/backup';
-import { formatShortTime, formatSize } from '../../../format';
-import type { RestorePlan } from '../../../restore/restore';
+import type { BackupFile } from '../../../archive/backups';
+import { ago, formatShortTime, formatSize, plural } from '../../../format';
+import type { RestorePlan } from '../../../restore/plan';
 import {
-    ago,
     describeTarget,
     keptFacts,
     lostChanges,
-    missingFacts,
-    unsure,
-    plural,
+    missingNotes,
+    serverName,
     tasks,
     volumeLabel,
 } from '../../text';
-import { below, clamp, length, type Canvas, type Rect } from '../canvas';
+import type { Fact } from '../../ui';
+import { below, clamp, textWidth, type Canvas, type Rect } from '../canvas';
 import { Choice } from '../choice';
-import { countRows, drawContents, drawFacts, type Fact } from '../panels';
+import { countRows, drawFacts } from '../parts/facts';
+import { drawContents } from '../parts/volumes';
 import type { Color } from '../theme';
-import { serverName, type Screen } from '../window';
+import type { Screen } from '../window';
 
 type Answer = 'backup' | 'restore' | 'back';
 
@@ -30,18 +29,8 @@ interface AnswerOption {
 /** Wider tables are hard to read across. */
 const tableWidth = 76;
 
-/** The word to type before anything is deleted: the server's name, if that says anything & isn't too long to type. */
-export function confirmationWord(name: string): string {
-    const isName = name && name !== 'localhost' && length(name) <= 40;
-    return isName ? name : 'delete';
-}
-
-export function isConfirmed(typed: string, word: string): boolean {
-    return typed.trim().toLowerCase() === word.toLowerCase();
-}
-
 /**
- * The last look before a restore deletes what's here. Pressing Enter twice by habit must not get past it.
+ * The last look before a restore deletes what's here. Pressing Enter twice must not get past it.
  *
  * @param saved the backup that was just made of this server, `null` if there's none.
  */
@@ -50,10 +39,9 @@ export function confirmScreen(
     saved: BackupFile | null,
     onAnswer: (answer: Answer) => void,
 ): Screen {
-    const { removal } = plan;
-    const deletes = removal.volumes.length > 0 || removal.containers.length > 0;
+    const deletes = plan.volumes.length > 0 || plan.containers.length > 0;
     // a backup needs an install that can be read.
-    const canBackUp = deletes && removal.folder && !removal.problem && !saved;
+    const canBackUp = deletes && plan.hasFolder && !plan.problem && !saved;
     const safe: AnswerOption = canBackUp
         ? {
               answer: 'backup',
@@ -67,7 +55,6 @@ export function confirmScreen(
         detail: deletes ? '' : 'Nothing here is in its way.',
     };
     const choice = new Choice<AnswerOption>(deletes ? [safe, go] : [go, safe]);
-    const word = confirmationWord(serverName);
     let typed = '';
     let problem = '';
     const isTyping = () => deletes && choice.selected === go;
@@ -96,7 +83,7 @@ export function confirmScreen(
             const y = Math.min(end + gap, body.y + room.height);
             if (deletes) {
                 const field = isTyping() ? { typed, problem } : null;
-                drawDelete(canvas, { ...body, y }, choice, safe, word, field);
+                drawDelete(canvas, { ...body, y }, choice, safe, field);
             } else {
                 choice.items.forEach((option, i) =>
                     drawAnswer(
@@ -128,7 +115,9 @@ export function confirmScreen(
             if (name === 'backspace') typed = [...typed].slice(0, -1).join('');
             if (ctrl && name === 'u') typed = '';
             if (name !== 'return') return;
-            if (!isTyping() || isConfirmed(typed, word)) {
+            const isRight =
+                typed.trim().toLowerCase() === serverName.toLowerCase();
+            if (!isTyping() || isRight) {
                 return onAnswer(choice.selected.answer);
             }
             problem = typed ? 'That’s not it' : 'Type it first';
@@ -141,7 +130,7 @@ export function confirmScreen(
     };
 }
 
-/** What's deleted, what comes instead & what else to know. Returns the row after it. */
+/** What's deleted, what comes instead and what else to know. Returns the row after it. */
 function drawChanges(
     canvas: Canvas,
     rect: Rect,
@@ -186,7 +175,7 @@ function drawChanges(
     return drawFacts(canvas, { ...below(rect, end + gap), width }, facts);
 }
 
-/** A row of the table: what's here now, & what the backup has instead. */
+/** A row of the table: what's here now, and what the backup has instead. */
 interface Change {
     label: string;
     now: string;
@@ -196,19 +185,16 @@ interface Change {
 
 /** What differs first, then the largest volumes, then all others together. */
 function listChanges(
-    { contents, current, removal }: RestorePlan,
+    { contents, volumes: removed, sizes }: RestorePlan,
     limit: number,
     saved: BackupFile | null,
 ): Change[] {
-    const names = new Set([
-        ...removal.volumes.map(({ name }) => name),
-        ...contents.volumes.keys(),
-    ]);
+    const names = new Set([...removed, ...contents.volumes.keys()]);
     const volumes = [...names]
         .map((name) => {
-            const now = current.get(name);
+            const now = sizes.get(name);
             const then = contents.volumes.get(name);
-            // what's lost goes before what's new, & both before the rest.
+            // what's lost goes before what's new, and both before the rest.
             const rank = then === undefined ? 0 : now === undefined ? 1 : 2;
             return { name, now, then, rank };
         })
@@ -222,7 +208,7 @@ function listChanges(
     const alone = volumes.slice(0, own);
     const rest = volumes.slice(own);
     const total = (all: typeof volumes, side: 'now' | 'then') =>
-        formatSize(sum(all.map((volume) => volume[side] ?? 0)));
+        formatSize(Math.sumPrecise(all.map((volume) => volume[side] ?? 0)));
     return [
         ...alone.map(({ name, now, then }) => ({
             label: volumeLabel(name),
@@ -268,7 +254,7 @@ function drawTable(
     });
     rows.forEach((row, i) => {
         const isTotal = i === rows.length - 1;
-        // a line between the volumes & their sum.
+        // a line between the volumes and their sum.
         const y = inner.y + 1 + i + (isTotal ? 1 : 0);
         if (isTotal) {
             canvas.text(inner.x, y - 1, '─'.repeat(inner.width), {
@@ -283,7 +269,7 @@ function drawTable(
     });
 }
 
-/** The time between the backup & now, which a restore takes away. */
+/** The time between the backup and now, which a restore takes away. */
 function drawTimeLine(
     canvas: Canvas,
     { x, y, width }: Omit<Rect, 'height'>,
@@ -296,57 +282,36 @@ function drawTimeLine(
     canvas.textRight(x + width, y, end, { color: 'soft' });
     const text = ` ${lost} of changes are lost `;
     canvas.text(x, y + 1, `●${'━'.repeat(width - 2)}○`, { color: 'warn' });
-    canvas.text(x + Math.floor((width - length(text)) / 2), y + 1, text, {
+    canvas.text(x + Math.floor((width - textWidth(text)) / 2), y + 1, text, {
         color: 'warn',
         bold: true,
     });
 }
 
-/** What the table can't say. The first ones matter most, as a small window may not have room for all. */
+/** What the table doesn't show. The most important first, as a small window may not have room for all. */
 function listFacts(plan: RestorePlan, saved: BackupFile | null): Fact[] {
-    const { removal, folder } = plan;
-    return [
-        { label: 'Replaces', value: describeTarget(plan) },
-        ...(removal.isUnsure
-            ? [{ label: 'Check', value: unsure, color: 'warn' as const }]
-            : []),
-        ...(removal.problem
-            ? [
-                  {
-                      label: 'Problem',
-                      value: removal.problem,
-                      color: 'warn' as const,
-                  },
-              ]
-            : []),
-        ...(saved?.createdAt
-            ? [
-                  {
-                      label: 'Saved',
-                      value: `✓ This server, ${ago(saved.createdAt)}, ${formatSize(saved.size)}. You can come back to it`,
-                      color: 'good' as const,
-                  },
-              ]
-            : []),
-        ...missingFacts(plan).map((value) => ({
-            label: 'Missing',
-            value,
-            color: 'warn' as const,
-        })),
-        ...keptFacts(plan).map(([label, value]) => ({ label, value })),
-        ...(folder.images.length
-            ? [
-                  {
-                      label: 'Downloads',
-                      value: `${plural(folder.images.length, 'image')} first, Appwrite still runs meanwhile`,
-                  },
-              ]
-            : []),
-        {
-            label: 'Downtime',
-            value: 'Appwrite is off until the restore is done',
-        },
-    ];
+    const { problem, folder } = plan;
+    const facts: Fact[] = [{ label: 'Replaces', value: describeTarget(plan) }];
+    const warn = (label: string, value: string) =>
+        facts.push({ label, value, color: 'warn' });
+    if (saved?.createdAt) {
+        const value = `✓ This server, ${ago(saved.createdAt)}, ${formatSize(saved.size)}. You can come back to it`;
+        facts.unshift({ label: 'Saved', value, color: 'good' });
+    }
+    if (problem) warn('Problem', problem);
+    for (const missing of missingNotes(plan)) warn('Missing', missing);
+    facts.push(...keptFacts(plan));
+    if (folder.images.length) {
+        facts.push({
+            label: 'Downloads',
+            value: `${plural(folder.images.length, 'image')} first, Appwrite still runs meanwhile`,
+        });
+    }
+    facts.push({
+        label: 'Downtime',
+        value: 'Appwrite is off until the restore is done',
+    });
+    return facts;
 }
 
 /** On an empty server nothing is lost, so it's only about the backup. */
@@ -355,7 +320,7 @@ function drawPutBack(canvas: Canvas, rect: Rect, plan: RestorePlan): number {
     const isSmall = canvas.size === 'small';
     const height = isSmall ? 10 : 14;
     const inner = canvas.panel({ ...rect, height }, 'What gets put back', {
-        right: `${formatSize(sum(contents.volumes.values()))} in ${plural(contents.volumes.size, 'volume')}`,
+        right: `${formatSize(Math.sumPrecise(contents.volumes.values()))} in ${plural(contents.volumes.size, 'volume')}`,
     });
     drawContents(canvas, inner, contents.volumes);
     const version = file.details?.appwrite;
@@ -371,7 +336,7 @@ function drawPutBack(canvas: Canvas, rect: Rect, plan: RestorePlan): number {
     ]);
 }
 
-/** An answer in one row. Returns the column after its label. */
+/** An answer in one row. */
 function drawAnswer(
     canvas: Canvas,
     { x, y, width }: Omit<Rect, 'height'>,
@@ -393,13 +358,12 @@ function drawAnswer(
     });
 }
 
-/** The safe answer, & the other one in a heavy frame of its own with the field. */
+/** The safe answer, and the other one in a heavy frame of its own with the field. */
 function drawDelete(
     canvas: Canvas,
     { x, y, width }: Rect,
     choice: Choice<AnswerOption>,
     safe: AnswerOption,
-    word: string,
     field: { typed: string; problem: string } | null,
 ): void {
     drawAnswer(canvas, { x, y, width }, safe, choice.selected === safe);
@@ -415,11 +379,10 @@ function drawDelete(
         color: isSelected ? 'warn' : 'line',
         titleColor: isSelected ? 'warn' : 'soft',
     });
-    const label = word === serverName ? 'this server’s name' : 'this word';
     const value = x + 30;
     const color: Color = isSelected ? 'soft' : 'muted';
-    canvas.text(x + 2, y + 2, `Type ${label}:`, { color });
-    canvas.text(value, y + 2, word, { color, bold: isSelected });
+    canvas.text(x + 2, y + 2, 'Type this server’s name:', { color });
+    canvas.text(value, y + 2, serverName, { color, bold: isSelected });
     if (!field) return;
     const on = 'raised';
     canvas.fill({ x: x + 2, y: y + 3, width: frame.width - 4, height: 1 }, on);

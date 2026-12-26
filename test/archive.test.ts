@@ -8,7 +8,7 @@ import {
     listPartials,
     newBackupPath,
     startsEncrypted,
-} from '../src/archive/library';
+} from '../src/archive/backups';
 import { Listing } from '../src/archive/reader';
 
 /** What a backup holds, going by the names in it. Every entry takes two blocks. */
@@ -48,7 +48,7 @@ describe('reading a backup', () => {
         expect(contents.dumps).toEqual([]);
     });
 
-    test('of today’s ABR, whose names start with a slash', () => {
+    test('of an older version, whose names start with a slash', () => {
         const contents = read([
             '/backup',
             '/backup/appwrite',
@@ -60,23 +60,6 @@ describe('reading a backup', () => {
             'appwrite_appwrite-mariadb',
         ]);
         expect(contents.files).toEqual(['.env', 'docker-compose.yml']);
-    });
-
-    test('with dumps of several files', () => {
-        const contents = read([
-            ...files,
-            `${mariadb}/`,
-            `${mariadb}/mariadb.dump/`,
-            `${mariadb}/mariadb.dump/first.sql.zst`,
-            `${mariadb}/mariadb.dump/complete`,
-            `${mariadb}/mariadb.dump/.my-healthcheck.cnf`,
-        ]);
-        expect(contents.dumps.map(({ id }) => id)).toEqual(['mariadb']);
-    });
-
-    test('with a dump that isn’t complete', () => {
-        const dump = `${mariadb}/mariadb.dump/first.sql.zst`;
-        expect(() => read([...files, dump])).toThrow('dump is incomplete');
     });
 
     test('with a line that isn’t an entry', () => {
@@ -142,7 +125,7 @@ describe('the backups folder', () => {
     const add = (name: string, content = 'x') =>
         fs.writeFileSync(path.join(dir, 'backups', name), content);
 
-    test('lists old & new backups, newest first', () => {
+    test('lists old and new backups, newest first', () => {
         add('backup-2026-01-02T03-04-05.tar.gz');
         add('backup-2026-12-25T10-00-00.tar.zst.gpg');
         add('backup-2026-06-01T00-00-00.tar.gz.gpg');

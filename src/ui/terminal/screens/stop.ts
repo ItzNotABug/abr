@@ -1,8 +1,8 @@
-import { timeLeft } from '../../text';
+import { timeLeft } from '../../../format';
+import type { Job } from '../../job';
 import type { Canvas } from '../canvas';
 import { Choice } from '../choice';
-import type { Job } from '../job';
-import { drawOptions, type Option } from '../panels';
+import { drawOptions, type Option } from '../parts/options';
 import type { Screen } from '../window';
 
 /** Asks before Ctrl+C stops a restore halfway. The restore goes on below the question. */
@@ -14,8 +14,8 @@ export function stopScreen(
     const keepGoing: Option = {
         label: 'Keep going',
         get detail() {
-            const share = job.share ?? 0;
-            const left = timeLeft(job.elapsed, share).toLowerCase();
+            const fraction = job.fraction ?? 0;
+            const left = timeLeft(job.elapsed, fraction).toLowerCase();
             return `${job.percent ?? 0}% done${left && `, ${left}`}. It’s still running.`;
         },
     };
@@ -36,7 +36,7 @@ export function stopScreen(
                 width,
                 height,
             };
-            // a column of air, so that it stands out from the map.
+            // an empty column on both sides, so that it stands out from the map.
             canvas.fill({ ...rect, x: rect.x - 1, width: width + 2 }, 'base');
             drawOptions(
                 canvas,

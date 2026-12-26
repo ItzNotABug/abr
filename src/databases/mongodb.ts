@@ -1,11 +1,11 @@
 import { volumeName } from '../appwrite/volumes';
 import { AbrError } from '../errors';
 import {
+    checkedCopy,
     DatabaseEngine,
+    type CopyOptions,
     type InstalledDatabase,
     type LiveDatabase,
-    type Snapshot,
-    type CopyOptions,
 } from './engine';
 
 /** Prints the ID of each collection. */
@@ -34,12 +34,9 @@ export class MongoDB extends DatabaseEngine {
     readonly method = 'dump';
     override readonly oldDump = 'mongodb.archive.gz';
     // its data files are compressed too.
-    override readonly dumpShare = 0.5;
+    override readonly copyShare = 0.5;
 
-    protected take(
-        live: LiveDatabase,
-        options: CopyOptions,
-    ): Promise<Snapshot> {
+    protected take(live: LiveDatabase, options: CopyOptions): Promise<number> {
         const user = live.env.MONGO_INITDB_ROOT_USERNAME;
         const password = live.env.MONGO_INITDB_ROOT_PASSWORD;
         if (!user || !password) {
@@ -48,24 +45,26 @@ export class MongoDB extends DatabaseEngine {
 
         return this.copyWithTools(live, options, {
             env: { ABR_USER: user, ABR_PASSWORD: password },
-            // asked for on stdin, mongodump has no variable for it.
-            script: `printf '%s\\n' "$ABR_PASSWORD" | mongodump --quiet --host=127.0.0.1 --username="$ABR_USER" --authenticationDatabase=admin --oplog --gzip --out=/snapshot/${this.dump}`,
-            onNote: (line) =>
+            isHarmless: (line) =>
                 line.endsWith('reading password from standard input') ||
                 line.trim() === 'Enter password for mongo user:',
-            tables: `mongosh --quiet --nodb --eval '${listCollections}'`,
-            // the changes during the dump are written last.
-            copied: `[ -f /snapshot/${this.dump}/oplog.bson ] || { echo 'the dump has no end.' >&2; exit 1; }
+            // through stdin, as mongodump has no variable for the password.
+            script: checkedCopy({
+                script: `printf '%s\\n' "$ABR_PASSWORD" | mongodump --quiet --host=127.0.0.1 --username="$ABR_USER" --authenticationDatabase=admin --oplog --gzip --out=/snapshot/${this.dump}`,
+                tables: `mongosh --quiet --nodb --eval '${listCollections}'`,
+                // the changes during the dump are written last.
+                copied: `[ -f /snapshot/${this.dump}/oplog.bson ] || { echo 'the dump has no end.' >&2; exit 1; }
 cd /snapshot/${this.dump}
 find . -name '*.metadata.json.gz' | while IFS= read -r file; do
   [ ! -f "\${file%.metadata.json.gz}.bson.gz" ] || printf '%s\\0' "$file"
 done | xargs -0r zcat | grep -oE '"uuid":"[0-9a-f]+"' | cut -d'"' -f4`,
+            }),
         });
     }
 
     /**
      * Loads the dump with a temporary server without passwords, as the dump brings the users back
-     * & restoring them would end mongorestore's own login.
+     * and restoring them would end mongorestore's own login.
      */
     override async loadDump(
         { service }: InstalledDatabase,
@@ -82,7 +81,7 @@ ulimit -n "$hard" || true
 fail() { tail -n 20 "$1" >&2; exit 1; }
 cd ${this.dataDir}
 mongod --dbpath ${this.dataDir} --bind_ip 127.0.0.1 --fork --logpath /tmp/mongod.log --quiet >/dev/null || fail /tmp/mongod.log
-# \`--stopOnError\`, it otherwise skips documents it can't insert & still exits 0.
+# \`--stopOnError\`, it otherwise skips documents it can't insert and still exits 0.
 if [ -d ${this.dump} ]; then
   echo "@$(find ${this.dump} -name '*.bson.gz' | wc -l)" >&2
   # it waits more than it computes, so more at once than there are CPUs.

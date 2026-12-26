@@ -1,7 +1,6 @@
+import type { BackupType } from '../archive/details';
 import type { InstalledDatabase } from '../databases';
-import { findShortage, type Measure, type Shortage } from '../docker/disk';
-import { sum } from './backup';
-import type { BackupType } from './types';
+import { findShortage, type DiskUsage, type Shortage } from '../docker/disk';
 
 /**
  * Checks the disks before a backup, `null` if there's room for sure.
@@ -9,14 +8,16 @@ import type { BackupType } from './types';
  * How well data compresses isn't known before, so a shortage only means that it may not fit.
  */
 export function checkSpace(
-    { sizes, docker, folder }: Measure,
+    { sizes, docker, folder }: DiskUsage,
     databases: InstalledDatabase[],
     type: BackupType,
 ): Shortage | null {
     const shares = new Map(
         databases
-            .filter(({ engine }) => engine.dump && type.interruption === 'none')
-            .map(({ engine }) => [engine.volume, engine.dumpShare]),
+            .filter(
+                ({ engine }) => engine.method !== 'snapshot' && type === 'hot',
+            )
+            .map(({ engine }) => [engine.volume, engine.copyShare]),
     );
     const inDumps = [...sizes].map(
         ([volume, size]) => size * (shares.get(volume) ?? 0),
@@ -27,7 +28,7 @@ export function checkSpace(
         return size * (share ? Math.min(0.5, share) : 1);
     });
     return findShortage([
-        [docker, sum(inDumps)],
-        [folder, sum(inFile)],
+        [docker, Math.sumPrecise(inDumps)],
+        [folder, Math.sumPrecise(inFile)],
     ]);
 }

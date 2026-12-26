@@ -1,16 +1,18 @@
 import * as path from 'node:path';
 import { requiredFiles } from '../appwrite/install';
 import { isAppwriteVolume } from '../appwrite/volumes';
-import { completeMark, engines, type DatabaseEngine } from '../databases';
+import { engines, type DatabaseEngine } from '../databases';
+import { hostOwner } from '../docker/files';
+import { helperImage } from '../docker/helper';
 import type { Temporary } from '../docker/temporary';
 import { AbrError, DockerError, WrongPassphrase } from '../errors';
-import { checkpoint, gpg, helperImage, hostOwner, record } from './helper';
-import { isEncrypted, type BackupFile } from './library';
+import { isEncrypted, type BackupFile } from './backups';
+import { checkpoint, gpg, record } from './tar';
 
 /** tar counts positions in blocks of this size. */
 const blockSize = 512;
 
-/** What a backup holds, checked & safe to restore. */
+/** What a backup holds, checked and safe to restore. */
 export interface BackupContents {
     /** Each volume's bytes in the archive, in its order. */
     volumes: Map<string, number>;
@@ -31,7 +33,7 @@ export interface ReadOptions {
     onProgress?: (bytes: number) => void;
 }
 
-/** Reads a whole backup, which also checks its encryption & compression, & returns what it holds. */
+/** Reads a whole backup, which also checks its encryption and compression, and returns what it holds. */
 export async function readBackup(
     file: BackupFile,
     options: ReadOptions,
@@ -88,7 +90,7 @@ export async function extractVolumes(
 /**
  * Extracts only the files of the `appwrite` folder, without reading the volumes after them.
  *
- * @param folders where to, & where the kept files come from, which the backup doesn't have.
+ * @param folders where to, and where the kept files come from, which the backup doesn't have.
  */
 export async function extractFolder(
     file: BackupFile,
@@ -130,7 +132,7 @@ interface TarRun {
     onUnpacked?: (bytes: number) => void;
 }
 
-/** Streams a backup through GPG & its decompression into tar. */
+/** Streams a backup through GPG and its decompression into tar. */
 async function runTar(
     file: BackupFile,
     {
@@ -193,14 +195,13 @@ owner=$2; shift 2
 /**
  * Sorts the names in a backup as they stream by, there can be millions.
  *
- * Only Appwrite's own volumes & files for the `appwrite` folder pass, as `backup/<volume>/…` & `backup/appwrite/…`.
+ * Only Appwrite's own volumes (`backup/<volume>/…`) and files for the `appwrite` folder (`backup/appwrite/…`) pass.
  */
 export class Listing {
     /** Where each volume starts in the archive. */
     readonly #volumes = new Map<string, number>();
     readonly #files = new Set<string>();
-    /** Whether each dump is complete. */
-    readonly #dumps = new Map<DatabaseEngine, boolean>();
+    readonly #dumps = new Set<DatabaseEngine>();
     /** Volumes that hold more than a dump, e.g. a cold backup with a forgotten dump next to the data. */
     readonly #filled = new Set<string>();
     readonly #unexpected = new Set<string>();
@@ -208,7 +209,7 @@ export class Listing {
     #filesEnd = 0;
     #isInFolder = false;
 
-    /** @param line from `tar -tR`: `block 17: backup/…`, & one without a name at the archive's end. */
+    /** @param line from `tar -tR`: `block 17: backup/…`, and one without a name at the archive's end. */
     add(line: string): void {
         const [, block, name] = /^block (\d+): (.*)$/.exec(line) ?? [];
         if (name === undefined) {
@@ -226,7 +227,7 @@ export class Listing {
         const [root, folder, child] = parts;
         this.#isInFolder = folder === 'appwrite';
 
-        // tar skips names with `..` & then fails, when Appwrite is already gone.
+        // tar skips names with `..` and then fails, when Appwrite is already gone.
         if (root !== 'backup' || parts.includes('..')) {
             this.#unexpected.add(name);
         } else if (folder === 'appwrite') {
@@ -248,14 +249,8 @@ export class Listing {
                 own === volume &&
                 [dump, oldDump].includes(name.split('/')[0] ?? ''),
         );
-        if (!engine) {
-            this.#filled.add(volume);
-            return;
-        }
-        const isComplete =
-            name === engine.oldDump ||
-            name === `${engine.dump}/${completeMark}`;
-        this.#dumps.set(engine, isComplete || !!this.#dumps.get(engine));
+        if (engine) this.#dumps.add(engine);
+        else this.#filled.add(volume);
     }
 
     contents(): BackupContents {
@@ -274,18 +269,13 @@ export class Listing {
         );
         if (!hasDatabase) throw refused('it has no database');
 
-        const dumps = [...this.#dumps].filter(
-            ([{ volume }]) => !this.#filled.has(volume),
-        );
-        for (const [{ name }, isComplete] of dumps) {
-            if (!isComplete) throw refused(`its ${name} dump is incomplete`);
-        }
-
         return {
             volumes: this.#sizes(),
             files: [...this.#files],
             filesEnd: this.#filesEnd,
-            dumps: dumps.map(([engine]) => engine),
+            dumps: [...this.#dumps].filter(
+                ({ volume }) => !this.#filled.has(volume),
+            ),
         };
     }
 

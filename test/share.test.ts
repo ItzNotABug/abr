@@ -1,15 +1,15 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import type { BackupFile } from '../src/archive/backups';
 import type { SharedFile } from '../src/share/link';
 import {
-    parseRange,
     startServer,
     type Download,
     type ShareServer,
 } from '../src/share/server';
-import { parseLifetime } from '../src/share/share';
+import { parseLifetime, startShare } from '../src/share/share';
 
 test.each([
     ['90s', 90_000],
@@ -23,22 +23,6 @@ test.each([
     ['-5m', null],
 ])('a link for "%s"', (text, ms) => {
     expect(parseLifetime(text)).toBe(ms);
-});
-
-test.each([
-    [undefined, null],
-    ['bytes=0-', { start: 0, end: 9 }],
-    ['bytes=4-', { start: 4, end: 9 }],
-    ['bytes=2-5', { start: 2, end: 5 }],
-    ['bytes=2-99', { start: 2, end: 9 }],
-    ['bytes=10-', 'unsatisfiable'],
-    ['bytes=5-2', null],
-    ['bytes=0-1,4-5', null],
-    ['bytes=-5', null],
-])('the range %s of ten bytes', (header, range) => {
-    expect(parseRange(header, 10)).toEqual(
-        range as ReturnType<typeof parseRange>,
-    );
 });
 
 describe('the server', () => {
@@ -56,17 +40,13 @@ describe('the server', () => {
             path: path.join(folder, name),
             name,
             size: content.length,
-            sha256: 'example',
-            token: 'example-token',
             password: 'example-password',
             url: 'https://example.test',
             deadline: Date.now() + 60_000,
             expired: false,
         };
-        server = await startServer(
-            file,
-            (download) => downloads.push(download),
-            () => {},
+        server = await startServer(file, (download) =>
+            downloads.push(download),
         );
     });
     afterAll(() => {
@@ -87,12 +67,12 @@ describe('the server', () => {
             },
         });
 
-    test('sends the page & the file with the password', async () => {
-        const page = await get('/example-token/');
+    test('sends the page and the file with the password', async () => {
+        const page = await get('/');
         expect(page.status).toBe(200);
         expect(await page.text()).toContain(file.name);
 
-        const all = await get(`/example-token/${file.name}`);
+        const all = await get(`/${file.name}`);
         expect(all.status).toBe(200);
         expect(await all.text()).toBe(content);
         // the last bytes can arrive before the server knows.
@@ -101,43 +81,75 @@ describe('the server', () => {
     });
 
     test('goes on with a download', async () => {
-        const rest = await get(`/example-token/${file.name}`, {
+        const rest = await get(`/${file.name}`, {
             Range: 'bytes=13-',
         });
         expect(rest.status).toBe(206);
         expect(await rest.text()).toBe('backup');
-        const beyond = await get(`/example-token/${file.name}`, {
+        const beyond = await get(`/${file.name}`, {
             Range: 'bytes=999-',
         });
         expect(beyond.status).toBe(416);
     });
 
-    test('says no without the password, & doesn’t say more about wrong links', async () => {
-        expect((await get('/example-token/', { password: '' })).status).toBe(
-            401,
-        );
-        expect(
-            (await get('/example-token/', { password: 'wrong' })).status,
-        ).toBe(401);
+    test('says no without the password', async () => {
+        for (const password of ['', 'wrong']) {
+            expect((await get('/', { password })).status).toBe(401);
+            expect((await get('/other', { password })).status).toBe(401);
+        }
         for (const target of [
-            '/',
-            '/wrong/',
-            '/example-token/other',
-            '/example-token/../../etc/passwd',
-            `/example-token/${file.name}/x`,
+            '/other',
+            '/../../etc/passwd',
+            `/${file.name}/x`,
         ]) {
             expect((await get(target)).status).toBe(404);
         }
-        const [known, unknown] = await Promise.all([
-            get('/wrong/'),
-            get('/wrong/', { password: '' }),
-        ]);
-        expect(await known.text()).toBe(await unknown.text());
     });
+});
 
-    test('is over once it expired', async () => {
-        file.expired = true;
-        expect((await get(`/example-token/${file.name}`)).status).toBe(410);
-        file.expired = false;
-    });
+test('a download that runs at the deadline finishes, a new one is refused', async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'abr-share-'));
+    const name = 'backup.tar.zst.gpg';
+    const file = path.join(folder, name);
+    // more than fits into the buffers on the way, so that it still runs at the deadline.
+    const size = 64 * 1024 * 1024;
+    fs.writeFileSync(file, Buffer.from([0x8c]));
+    fs.truncateSync(file, size);
+    // takes the place of cloudflared: says that it's connected, and ends when it's told to.
+    fs.writeFileSync(
+        path.join(folder, 'cloudflared'),
+        `#!/bin/sh
+trap 'exit 0' TERM
+for last; do :; done
+echo "$last" > '${folder}/target'
+echo 'https://example.trycloudflare.com Registered tunnel connection' >&2
+while :; do sleep 0.05; done
+`,
+        { mode: 0o755 },
+    );
+    const which = spyOn(Bun, 'which').mockReturnValue(`${folder}/cloudflared`);
+    try {
+        const share = await startShare(
+            { path: file, name, size, encrypted: true } as BackupFile,
+            300,
+            new AbortController().signal,
+            () => {},
+        );
+        const target = fs.readFileSync(`${folder}/target`, 'utf8').trim();
+        const get = () =>
+            fetch(`${target}/${name}`, {
+                headers: {
+                    Authorization: `Basic ${btoa(`abr:${share.file.password}`)}`,
+                },
+            });
+        const running = await get();
+        while (!share.file.expired) await Bun.sleep(5);
+        expect((await get()).status).toBe(410);
+        expect((await running.arrayBuffer()).byteLength).toBe(size);
+        expect(await share.ended).toBe('expired');
+        expect(share.downloads.map(({ state }) => state)).toEqual(['finished']);
+    } finally {
+        which.mockRestore();
+        fs.rmSync(folder, { recursive: true });
+    }
 });

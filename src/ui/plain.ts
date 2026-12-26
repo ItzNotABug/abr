@@ -1,23 +1,22 @@
-import { sum } from '../backup/backup';
-import { backupTypes } from '../backup/types';
+import { backupTypes } from '../archive/details';
 import type { Shortage } from '../docker/disk';
 import { describe, UsageError } from '../errors';
 import { formatDuration, formatSize, formatTime } from '../format';
-import type { RestorePlan } from '../restore/restore';
-import { curlCommand, linkTo, shareUser } from '../share/link';
+import { curlCommand, shareUser } from '../share/link';
 import type { Download } from '../share/server';
 import type { Share } from '../share/share';
-import { removalFacts } from './text';
 import type {
     BackupChoice,
     CommandName,
+    Fact,
     PassphrasePurpose,
     Report,
     Ui,
 } from './ui';
 
-/** Lines of text for scripts, cron & pipes. Nobody can answer, so every question names the option that does. */
+/** Lines of text for scripts, cron and pipes. Without a terminal it can't ask, so every question fails and names the option for it. */
 export class PlainUi implements Ui {
+    readonly canAsk = false;
     #command: CommandName | null = null;
     #steps: string[] = [];
     #current = 0;
@@ -25,7 +24,7 @@ export class PlainUi implements Ui {
     #percent = 0;
     #total = 0;
     readonly #moved = new Map<string, number>();
-    /** Then the bytes of the whole job aren't known. */
+    /** Whether the bytes of the whole job are only a guess. */
     #hasEstimates = false;
 
     async chooseCommand(): Promise<never> {
@@ -41,15 +40,14 @@ export class PlainUi implements Ui {
         if (!type) {
             throw new UsageError(
                 'Without a terminal, ABR can’t ask for the type of backup.',
-                `Add --type with one of ${backupTypes.map(({ id }) => id).join(', ')}.`,
+                `Add --type with one of ${backupTypes.join(', ')}.`,
             );
         }
-        if (encrypt === undefined && process.env.ABR_GPG_PASSPHRASE) {
-            this.warn(
-                'ABR_GPG_PASSPHRASE is set, but backups are only encrypted with --encrypt.',
-            );
-        }
-        return { type, encrypt: encrypt ?? false };
+        return {
+            type,
+            // set but empty is a mistake, not a wish for an unencrypted backup.
+            encrypt: encrypt ?? process.env.ABR_GPG_PASSPHRASE !== undefined,
+        };
     }
 
     async chooseSchedule(): Promise<never> {
@@ -83,17 +81,15 @@ export class PlainUi implements Ui {
         );
     }
 
-    async confirmRestore(plan: RestorePlan): Promise<never> {
-        this.#facts(removalFacts(plan));
-        throw new UsageError(
-            'Without a terminal, ABR can’t ask whether to replace Appwrite.',
-            'Add --yes if you want that.',
+    async confirmRestore(): Promise<never> {
+        throw new Error(
+            'Without a terminal, a restore needs --yes from the start.',
         );
     }
 
     begin(command: CommandName): void {
         this.#finishStep();
-        // a restore begins twice: with the check, & after the question.
+        // a restore begins twice: with the check, and after the question.
         if (command === this.#command) return;
         this.#command = command;
         print(command.charAt(0).toUpperCase() + command.slice(1));
@@ -115,18 +111,18 @@ export class PlainUi implements Ui {
     volumes(sizes: Map<string, number>, estimated: Set<string>): void {
         this.#moved.clear();
         this.#hasEstimates = estimated.size > 0;
-        this.#total = sum(sizes.values());
+        this.#total = Math.sumPrecise(sizes.values());
     }
 
     moved(volume: string, bytes: number): void {
         this.#moved.set(volume, bytes);
-        this.amount(sum(this.#moved.values()), this.#total);
+        this.amount(Math.sumPrecise(this.#moved.values()), this.#total);
     }
 
-    // the steps say it already.
+    // `next()` already prints each step.
     appwrite(): void {}
 
-    /** A line every tenth is enough for a log. */
+    /** Prints a line every 10%. */
     amount(done: number, total: number): void {
         const percent = Math.floor((done / total) * 10) * 10;
         if (percent <= this.#percent || percent >= 100) return;
@@ -143,12 +139,11 @@ export class PlainUi implements Ui {
         this.#finishStep();
         print(`\nShared until ${formatTime(new Date(file.deadline))}`);
         this.#facts([
-            ['File', `${file.name}, ${formatSize(file.size)}`],
-            ['Link', linkTo(file, 'page')],
-            ['User', shareUser],
-            ['Password', file.password],
-            ['SHA-256', file.sha256],
-            ['curl', curlCommand(file)],
+            { label: 'File', value: `${file.name}, ${formatSize(file.size)}` },
+            { label: 'Link', value: file.url },
+            { label: 'User', value: shareUser },
+            { label: 'Password', value: file.password },
+            { label: 'curl', value: curlCommand(file) },
         ]);
         print('The link may take a minute to work. Press Ctrl+C to stop.');
     }
@@ -167,16 +162,15 @@ export class PlainUi implements Ui {
         if (command) print(`${command.purpose}\n${command.line}`);
     }
 
-    async showError(error: unknown): Promise<false> {
+    async showError(error: unknown): Promise<void> {
         const { message, nextStep } = describe(error);
         console.error(`Error: ${message}`);
         if (nextStep) console.error(nextStep);
-        return false;
     }
 
-    close(): void {}
+    async close(): Promise<void> {}
 
-    /** Says how long the last step took, if that's worth a line. */
+    /** Prints how long the last step took, unless it was quick. */
     #finishStep(): void {
         const took = Date.now() - this.#startedAt;
         if (this.#startedAt && took >= 1000) {
@@ -185,9 +179,9 @@ export class PlainUi implements Ui {
         this.#startedAt = 0;
     }
 
-    #facts(facts: [string, string][]): void {
-        const width = Math.max(...facts.map(([label]) => label.length));
-        for (const [label, value] of facts) {
+    #facts(facts: Fact[]): void {
+        const width = Math.max(...facts.map(({ label }) => label.length));
+        for (const { label, value } of facts) {
             print(`  ${label.padEnd(width)}  ${value}`);
         }
     }

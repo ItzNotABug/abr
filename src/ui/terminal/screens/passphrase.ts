@@ -1,9 +1,10 @@
-import { passphraseProblem } from '../../../commands/context';
+import { passphraseProblem } from '../../../passphrase';
 import { tasks } from '../../text';
 import type { PassphrasePurpose } from '../../ui';
 import { below } from '../canvas';
-import { drawNote } from '../panels';
-import { drawBeside, type Screen, type Status } from '../window';
+import { drawBeside } from '../parts/beside';
+import { drawNote } from '../parts/facts';
+import type { Screen } from '../window';
 
 const texts = {
     encrypt: {
@@ -26,13 +27,12 @@ const texts = {
 /**
  * Asks for a passphrase, for a new backup twice: a typo would make it useless.
  *
- * @param behind the question before, which stays on the left.
+ * @param behind the previous question, which stays on the left.
  */
 export function passphraseScreen(
     purpose: PassphrasePurpose,
     problem: string | undefined,
     behind: Screen | null,
-    status: () => Status,
     onDone: (passphrase: string) => void,
     onBack: () => void,
 ): Screen {
@@ -60,7 +60,6 @@ export function passphraseScreen(
 
     return {
         title: task,
-        status,
         draw(canvas, body) {
             const rect = drawBeside(canvas, body, behind);
             const inner = canvas.panel(

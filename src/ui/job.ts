@@ -1,8 +1,7 @@
-import { sum } from '../../backup/backup';
-import { formatSize } from '../../format';
-import type { AppwriteState, Progress } from '../../progress';
-import { volumeLabel } from '../text';
-import type { CommandName } from '../ui';
+import { formatSize } from '../format';
+import type { AppwriteState, Progress } from '../progress';
+import { volumeLabel } from './text';
+import type { CommandName } from './ui';
 
 export interface Step {
     name: string;
@@ -43,7 +42,7 @@ export class Job implements Progress {
 
     /**
      * @param expected the volumes with their sizes, if they're known before the job measured them.
-     * @param before a job that failed & is done again. Appwrite is still off.
+     * @param before the previous job, if any. Appwrite may still be off because of it.
      */
     constructor(
         readonly command: CommandName,
@@ -56,10 +55,12 @@ export class Job implements Progress {
         this.offSince = before.offSince;
     }
 
-    /** The {@link share} for people. 100% only shows once Appwrite answers again, on the result. */
+    /** The {@link fraction} as shown. It stops at 99%, as only the result says that all is done. */
     get percent(): number | null {
-        const { share } = this;
-        return share === null ? null : Math.min(99, Math.floor(share * 100));
+        const { fraction } = this;
+        return fraction === null
+            ? null
+            : Math.min(99, Math.floor(fraction * 100));
     }
 
     get current(): Step | undefined {
@@ -69,7 +70,7 @@ export class Job implements Progress {
     }
 
     /** How much of the whole job is done, `null` while nothing tells. */
-    get share(): number | null {
+    get fraction(): number | null {
         const { done, total } = this.#add([...this.sizes.keys()]);
         return total ? Math.min(1, done / total) : null;
     }
@@ -83,12 +84,16 @@ export class Job implements Progress {
     #add(volumes: string[]): { done: number; total: number } {
         if (this.sizes.size === 0) return this.#part ?? { done: 0, total: 0 };
         return {
-            done: sum(volumes.map((name) => this.done.get(name) ?? 0)),
-            total: sum(volumes.map((name) => this.sizes.get(name) ?? 0)),
+            done: Math.sumPrecise(
+                volumes.map((name) => this.done.get(name) ?? 0),
+            ),
+            total: Math.sumPrecise(
+                volumes.map((name) => this.sizes.get(name) ?? 0),
+            ),
         };
     }
 
-    /** Since bytes move, measuring & removing before it say nothing about the time left. */
+    /** The time since the first bytes moved. The steps before say nothing about the time left. */
     get elapsed(): number {
         return this.#movingSince === null ? 0 : Date.now() - this.#movingSince;
     }
@@ -96,11 +101,11 @@ export class Job implements Progress {
     /** Bytes per second. */
     get speed(): number {
         const last = this.speeds.slice(-speedSpan);
-        return last.length ? sum(last) / last.length : 0;
+        return last.length ? Math.sumPrecise(last) / last.length : 0;
     }
 
     plan(names: string[]): void {
-        // steps that are done stay, e.g. measuring before a backup.
+        // steps from an earlier plan stay in the list, e.g. measuring before a backup.
         this.#finishStep();
         this.steps = [
             ...this.steps.filter(({ took }) => took !== null),
@@ -137,10 +142,10 @@ export class Job implements Progress {
         this.done.set(volume, bytes);
         if (!wasDone && bytes >= size) {
             const verb = this.command === 'restore' ? 'Restored' : 'Saved';
-            const bytes = this.estimated.has(volume)
+            const amount = this.estimated.has(volume)
                 ? ''
                 : `, ${formatSize(size)}`;
-            this.#write(`${verb} ${volumeLabel(volume)}${bytes}`);
+            this.#write(`${verb} ${volumeLabel(volume)}${amount}`);
         }
     }
 

@@ -15,7 +15,6 @@ import { drawMap, volumeColor } from './map';
 import type { Color } from './theme';
 import { drawKey } from './window';
 
-
 const labelWidth = 12;
 
 /** Labels with their values, which may need several rows. Returns the row after them. */

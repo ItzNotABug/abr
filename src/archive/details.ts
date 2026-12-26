@@ -15,7 +15,7 @@ export interface BackupDetails {
     /** How long it took, in milliseconds. */
     duration: number;
     downtime: number;
-    /** Whether `--keep` made it, & may delete it one day. */
+    /** Whether a schedule made it, so that `--keep` may delete it. */
     scheduled?: boolean;
 }
 
@@ -35,7 +35,7 @@ export function writeDetails(file: string, details: BackupDetails): void {
     });
 }
 
-/** People can edit or cut off the file, & screens calculate with it. */
+/** The file may be edited or cut off, and screens calculate with its numbers. */
 function isDetails(value: Partial<BackupDetails> | null): boolean {
     return (
         typeof value?.appwrite === 'string' &&

@@ -16,7 +16,7 @@ const goOn = {
 /**
  * A backup that may not fit.
  *
- * @param behind the question before, which stays on the left.
+ * @param behind the previous question, which stays on the left.
  */
 export function spaceScreen(
     { need, free }: Shortage,
@@ -56,7 +56,7 @@ export function spaceScreen(
                 choice,
             );
 
-            // the next thing one does is to delete one of these.
+            // deleting one of these makes room.
             const lower = below(rect, middle.y + height);
             if (!backups.length || lower.height < 4) return;
             const list = { ...lower, height: Math.min(lower.height, 11) };

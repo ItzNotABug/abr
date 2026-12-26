@@ -13,7 +13,7 @@ import { describe } from './errors';
 export interface Overview {
     /** `null` if there's no Appwrite in this folder. */
     install: Install | null;
-    /** Why the install can't be read, if it can't. */
+    /** Why the install can't be read, `null` if it can. */
     problem: string | null;
     stack: StackState | null;
     /** `null` until it's known, which takes a few seconds. */
@@ -25,7 +25,7 @@ export interface Overview {
 }
 
 /**
- * Reads what's on this server, without its measure.
+ * Reads what's on this server, all but the volumes' sizes.
  *
  * @param install if it was read already.
  */
@@ -51,7 +51,7 @@ export async function readOverview(install?: Install): Promise<Overview> {
     return overview;
 }
 
-/** Starts to measure an install, which takes a while with large volumes. Screens show it once it's there. */
+/** Starts to measure an install, which takes a while with large volumes. `overview` gets the result once it's there. */
 export function startMeasuring(
     overview: Overview,
     install: Install,
@@ -68,7 +68,7 @@ export function startMeasuring(
     );
     return {
         measured,
-        /** Until then it keeps ABR from ending & a restore from removing the volumes. */
+        /** Removes the container that measures. It would keep ABR from exiting, and a restore from removing the volumes. */
         stop() {
             stopped.abort();
             return shown;
@@ -76,7 +76,7 @@ export function startMeasuring(
     };
 }
 
-/** Asks a question that only shows the measure. The answer stops it. */
+/** Asks a question while the volumes are measured. Only the question shows their sizes, so the answer stops that. */
 export async function whileMeasuring<T>(
     overview: Overview,
     signal: AbortSignal,
@@ -96,7 +96,7 @@ async function measureInstall(
     { volumes, databases }: Install,
     signal?: AbortSignal,
 ): Promise<Measure> {
-    // ABR's own, docker would create it as root.
+    // otherwise Docker creates it for the mount, owned by root.
     fs.mkdirSync(backupsDir(), { recursive: true });
     await requireHelper(signal);
     const existing = await dockerList(['volume', 'ls', '-q']);

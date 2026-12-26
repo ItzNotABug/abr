@@ -13,7 +13,7 @@ import { drawMovingMap } from '../map';
 import { drawNote } from '../panels';
 import type { Screen } from '../window';
 
-/** A command at work: how far the whole job is, what's done of each volume & what happened so far. */
+/** A command at work: how far the whole job is, what's done of each volume and what happened so far. */
 export function progressScreen(job: Job): Screen {
     let isLogOpen = false;
     return {
@@ -54,7 +54,7 @@ export function progressScreen(job: Job): Screen {
     };
 }
 
-/** What a person wants to know first, in words. */
+/** How long it still takes, or what it waits for. */
 function headline({ command, share, elapsed, state }: Job): string {
     if (state === 'starting') {
         return `${command === 'restore' ? 'Data is back' : 'The file is saved'}. Waiting until Appwrite answers`;
@@ -76,7 +76,7 @@ function mainNumber({ percent, state, offSince }: Job): string {
     return percent === null ? '' : `${percent}%`;
 }
 
-/** The large number with its words, & the speed on the right. Returns the row for the steps. */
+/** The large number with its words, and the speed on the right. Returns the row for the steps. */
 function drawNumber(canvas: Canvas, rect: Rect, job: Job): number {
     const { x, y, width } = rect;
     const number = mainNumber(job);
@@ -130,7 +130,7 @@ function drawNumberLine(canvas: Canvas, rect: Rect, job: Job): number {
     if (amount && length(amount) <= room) {
         canvas.text(next + 3, y, amount, { color: 'soft' });
     }
-    // the time off is there already.
+    // while Appwrite starts, the main number is a time already.
     if (job.state !== 'starting') {
         canvas.textRight(x + rect.width, y, right, { color: 'muted' });
     }

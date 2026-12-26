@@ -4,7 +4,7 @@ export const project = 'appwrite';
 /** Appwrite's own volumes under it. */
 const projectVolume = /^appwrite_appwrite-[a-z0-9-]+$/;
 
-/** Compiled functions & sites. Since Appwrite 2.0 this volume has a fixed name, without the project in front. */
+/** Compiled functions and sites. Since Appwrite 2.0 this volume has a fixed name, without the project in front. */
 export const buildsVolume = 'appwrite-builds';
 
 /**
@@ -25,7 +25,7 @@ export function composeKey(name: string): string {
     return name === buildsVolume ? name : name.replace(/^appwrite_/, '');
 }
 
-/** Whether there are compiled functions & sites among these volumes, under the name of any version. */
+/** Whether there are compiled functions and sites among these volumes, under the name of any version. */
 export function hasBuilds(volumes: ReadonlyMap<string, unknown>): boolean {
     return volumes.has(buildsVolume) || volumes.has(volumeName(buildsVolume));
 }

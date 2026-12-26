@@ -25,7 +25,7 @@ export interface Status {
     alert?: boolean;
 }
 
-/** What the window shows. It's drawn again after each key & a few times a second. */
+/** What the window shows. It's drawn again after each key and a few times a second. */
 export interface Screen {
     /** The task in the strip, up to the server's name. Without one, the screen draws the whole window but the keys. */
     title?: string;
@@ -46,7 +46,7 @@ const smallest = { width: 80, height: 24 };
 /** This server's name, up to the first dot. */
 export const serverName = os.hostname().split('.')[0] || 'localhost';
 
-/** The full screen: a strip on top, one {@link Screen} below it & the keys at the bottom. */
+/** The full screen: a strip on top, one {@link Screen} below it and the keys at the bottom. */
 export class Window {
     #screen: Screen | null = null;
     #theme: Theme;
@@ -81,7 +81,7 @@ export class Window {
             this.redraw();
         });
         renderer.on('resize', () => this.redraw());
-        // for clocks & progress.
+        // for times and progress, which change without a key.
         this.#timer = setInterval(() => this.redraw(), 250);
     }
 
@@ -90,7 +90,7 @@ export class Window {
             // ABR handles them, a backup has to clean up first.
             exitOnCtrlC: false,
             exitSignals: [],
-            // so that the terminal's own selection & copying keeps working.
+            // so that the terminal's own selection and copying keeps working.
             useMouse: false,
             // the fewer modes are switched on, the less a crash can leave behind.
             useKittyKeyboard: null,
@@ -116,17 +116,17 @@ export class Window {
         if (!this.isClosed) this.renderer.requestRender();
     }
 
-    /** The name of the terminal's tab, people switch it while they wait. */
+    /** The name of the terminal's tab, which also shows while another tab is open. */
     setTitle(title: string): void {
         this.#send(() => this.renderer.setTerminalTitle(title));
     }
 
-    /** Tells a person in another window, if the terminal can. */
+    /** Shows a notification outside of the terminal, if it can. */
     notify(message: string): void {
         this.#send(() => this.renderer.triggerNotification(message, 'ABR'));
     }
 
-    /** Asks the terminal to copy. Many ignore it, & ABR can't tell. */
+    /** Asks the terminal to copy. Many ignore that, and ABR isn't told. */
     copy(text: string): void {
         this.#send(() => this.renderer.copyToClipboardOSC52(text));
     }
@@ -137,7 +137,7 @@ export class Window {
         try {
             send();
         } catch {
-            // the picture says the same.
+            // only the title, a notification or a copy is lost.
         }
     }
 
@@ -151,7 +151,7 @@ export class Window {
     #press(key: KeyEvent): void {
         const screen = this.#screen;
         if (!screen) return;
-        // keys that type something: no control characters & no Alt.
+        // keys that type something: no control characters and no Alt.
         const isText = !key.ctrl && !key.meta && isPrintable(key.sequence);
         if (isText && this.#type(key.sequence)) return;
         screen.onKey?.(key);
@@ -203,7 +203,7 @@ export class Window {
     }
 }
 
-/** One element that covers the window & draws everything. */
+/** One element that covers the window and draws everything. */
 class Surface extends Renderable {
     constructor(
         renderer: CliRenderer,
@@ -217,7 +217,7 @@ class Surface extends Renderable {
     }
 }
 
-/** What's done on which server, & what Appwrite is doing. The usual accident is the wrong terminal tab. */
+/** What's done on which server, as terminal tabs are easy to mix up, and what Appwrite is doing. */
 function drawStrip(canvas: Canvas, title: string, status: Status): void {
     const isAlert = status.alert ?? false;
     const on: Color = isAlert ? 'warnArea' : 'raised';
@@ -257,8 +257,8 @@ export function drawKey(
 }
 
 /**
- * Draws the question before on the left, as it was. Returns the room for the next one, on the right.
- * Without one before, that's the middle.
+ * Draws the previous question on the left, as it was. Returns the room for the next one, on the right.
+ * Without a previous one, that's the middle.
  */
 export function drawBeside(
     canvas: Canvas,

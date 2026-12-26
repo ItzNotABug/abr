@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { setTimeout as wait } from 'node:timers/promises';
 import { docker, dockerList, type DockerOptions } from './docker';
 
-/** Marks ABR's own containers & volumes, to find what killed runs left behind. */
+/** Marks ABR's own containers and volumes, to find what killed runs left behind. */
 const label = 'com.itznotabug.abr';
 
 export interface TemporaryContainer {
@@ -13,12 +13,12 @@ export interface TemporaryContainer {
     mounts?: string[];
     /** More `docker run` flags. */
     flags?: string[];
-    /** The command & its arguments, in place of the image's entrypoint. */
+    /** The command and its arguments, in place of the image's entrypoint. */
     command: [string, ...string[]];
 }
 
 /**
- * The containers & volumes one backup or restore needs for a while, all removed by {@link remove}.
+ * The containers and volumes one backup or restore needs for a while, all removed by {@link remove}.
  */
 export class Temporary {
     readonly id = String(Date.now());
@@ -33,7 +33,7 @@ export class Temporary {
         return name;
     }
 
-    /** Runs a command in a container that's gone afterwards & returns its stdout. */
+    /** Runs a command in a container that's gone afterwards and returns its stdout. */
     async run(
         { image, role, mounts = [], flags = [], command }: TemporaryContainer,
         options: DockerOptions = {},
@@ -62,7 +62,7 @@ export class Temporary {
         );
     }
 
-    /** Creates an empty volume & returns its name. */
+    /** Creates an empty volume and returns its name. */
     async volume(role: string): Promise<string> {
         const name = `abr-${role}-${this.id}`;
         this.#volumes.add(name);

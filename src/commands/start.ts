@@ -9,7 +9,7 @@ import { restore } from './restore';
 import { schedule } from './schedule';
 import { share } from './share';
 
-/** `abr` on its own: shows what's here & lets a person choose. Going back in a command leads here again. */
+/** `abr` on its own: shows what's here and asks what to do. Going back in a command leads here again. */
 export async function start(context: Context): Promise<Report> {
     await requireDocker();
     const overview = await readOverview();

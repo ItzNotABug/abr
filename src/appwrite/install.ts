@@ -10,7 +10,7 @@ import {
 } from './compose';
 import { isAppwriteVolume, skippedVolumes } from './volumes';
 
-/** What the `appwrite` folder sets up, & what of it goes into a backup. */
+/** What the `appwrite` folder sets up, and what of it goes into a backup. */
 export interface Setup {
     project: string;
     /** From the main service's image, e.g. `2.8.1`. */
@@ -19,7 +19,7 @@ export interface Setup {
     volumes: string[];
     /** Files to back up, relative to the `appwrite` folder. */
     files: string[];
-    /** Volumes, folders & files the install uses that don't go into a backup, with who uses them. */
+    /** Volumes, folders and files the install uses that don't go into a backup, with who uses them. */
     notCovered: string[];
 }
 
@@ -35,7 +35,7 @@ export function isInstalled(): boolean {
     );
 }
 
-/** In the folder from the start of a restore until all data is back. */
+/** A file in the `appwrite` folder from the start of a restore until all data is back. */
 export const unfinishedMark = '.abr-unfinished';
 
 /** Whether the last restore ended halfway. Appwrite may start then, but with an empty or incomplete database. */
@@ -46,7 +46,7 @@ export function isUnfinished(): boolean {
 export const unfinished =
     'The last restore here didn’t finish, so this Appwrite is incomplete.';
 
-/** No backup & no restore without these. */
+/** An install without these can't be backed up or restored. */
 export const requiredFiles = ['.env', 'docker-compose.yml'];
 
 /** Reads the install, fails with the reason if ABR can't back it up. */
@@ -161,8 +161,8 @@ function unknownDatabase(adapter: string | null | undefined): AbrError {
 }
 
 /**
- * The files an install needs, & what else it uses. Compose doesn't tell all it reads, e.g. for `env_file` & `include`,
- * so every file directly in the folder is one of them.
+ * The files an install needs, and what else it uses. Compose doesn't tell all it reads, e.g. for `env_file` and
+ * `include`, so every file directly in the folder is one of them.
  */
 function findFiles(config: ComposeConfig, dir: string) {
     const files = new Set(filesIn(dir));
@@ -171,7 +171,7 @@ function findFiles(config: ComposeConfig, dir: string) {
         const kind = statKind(source);
         const inside = insideOf(dir, source);
         if (kind === 'file' && inside) files.add(inside);
-        // the socket is Docker's own & `/tmp` holds nothing to keep.
+        // the socket is Docker's own and `/tmp` holds nothing to keep.
         else if (kind !== 'other' && source !== '/tmp') {
             const users = notCovered.get(source) ?? new Set();
             notCovered.set(source, user ? users.add(user) : users);
@@ -193,7 +193,7 @@ function findFiles(config: ComposeConfig, dir: string) {
         }
         if (build?.context) add(build.context, name);
     }
-    // folders & large files that nothing mounts are at least named.
+    // folders and large files that nothing mounts aren't in the backup either.
     for (const name of fs.readdirSync(dir).sort()) {
         const target = path.join(dir, name);
         if (!files.has(name) && !notCovered.has(target)) {
@@ -250,7 +250,7 @@ export function insideOf(dir: string, target: string): string | null {
         : relative;
 }
 
-/** Without symlinks, or as it is if there's nothing. */
+/** Resolves symlinks. A path that doesn't exist stays as it is. */
 export function realPath(name: string): string {
     try {
         return fs.realpathSync(name);

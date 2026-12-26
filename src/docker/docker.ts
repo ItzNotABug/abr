@@ -10,7 +10,7 @@ export interface DockerOptions {
     /** Written to stdin, which is empty otherwise. It ends where an iterable fails. */
     input?: string | AsyncIterable<string>;
     signal?: AbortSignal;
-    /** For commands that take as long as they take, such as pulls & archives. Others are stopped after a minute. */
+    /** Without a time limit, for pulls and archives. Others are stopped after a minute. */
     untimed?: boolean;
     /** Gets stdout line by line, instead of returning it. */
     onLine?: (line: string) => void;
@@ -39,7 +39,7 @@ function lineReader(use: (line: string) => void) {
 }
 
 /**
- * Runs docker & returns its stdout.
+ * Runs docker and returns its stdout.
  *
  * In a process group of its own, so Ctrl+C reaches only ABR, which then stops or finishes what runs.
  */

@@ -65,7 +65,7 @@ describe('the server', () => {
             },
         });
 
-    test('sends the page & the file with the password', async () => {
+    test('sends the page and the file with the password', async () => {
         const page = await get('/');
         expect(page.status).toBe(200);
         expect(await page.text()).toContain(file.name);

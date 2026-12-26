@@ -31,7 +31,7 @@ export class Choice<T> {
         if (name === 'end') this.#moveTo(last);
     }
 
-    /** The items around the selected one that fit into `rows`, & how many follow. */
+    /** The items around the selected one that fit into `rows`, and how many follow. */
     visible(rows: number): { items: readonly T[]; after: number } {
         const { length } = this.items;
         const start = clamp(

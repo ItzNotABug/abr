@@ -44,7 +44,7 @@ const sizeRows = 4;
 
 const week = 7 * 24 * 60 * 60 * 1000;
 
-/** The first screen: whether everything is fine, what one can do & what that would mean. */
+/** The first screen: whether everything is fine, the commands, and a preview of the selected one. */
 export function startScreen(
     overview: Overview,
     onChoose: (command: CommandName) => void,
@@ -161,7 +161,7 @@ function describeSchedule({ state, daily, folder }: Schedule): string {
     return states[state];
 }
 
-/** Whether there's a backup to fall back on, the reason people open ABR. */
+/** How safe the data is: the last and the next backup, or what's wrong with them. */
 function safety({ install, problem, backups, measure, schedule }: Overview): {
     text: string;
     isFine: boolean;
@@ -246,7 +246,7 @@ function drawHeader(canvas: Canvas, overview: Overview): void {
     const x = 19;
     const end = canvas.width - 1;
     const { text, isFine } = safety(overview);
-    // the usual accident is the wrong terminal tab, so where one is stands out too.
+    // terminal tabs are easy to mix up, so the server and the folder stand out too.
     const folder = process.cwd();
     const isLong = length(folder) > 40;
     const place = Math.max(length(serverName), isLong ? 0 : length(folder));
@@ -338,7 +338,7 @@ type Preview = (
     overview: Overview,
 ) => void;
 
-/** What each choice means, before one takes it. */
+/** What each command would do, drawn while it's selected. */
 const drawPreview: Record<CommandName, Preview> = {
     backup(canvas, upper, lower, { install, measure, backups }) {
         if (!install) return;

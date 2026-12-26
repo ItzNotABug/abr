@@ -177,7 +177,7 @@ async function requireSameKey(
 }
 
 /**
- * Whether a container's folder is on this server. Appwrite's own installer runs in a container & leaves its path from
+ * Whether a container's folder is on this server. Appwrite's own installer runs in a container and leaves its path from
  * there, which says nothing about this server.
  */
 function mayExist(folder: string): boolean {

@@ -3,7 +3,7 @@ import { docker, dockerList } from '../docker/docker';
 import type { Temporary } from '../docker/temporary';
 import { AbrError, Interrupted } from '../errors';
 
-/** A database of an install: which engine it is & where it runs. */
+/** A database of an install: which engine it is and where it runs. */
 export interface InstalledDatabase {
     engine: DatabaseEngine;
     /** Its Compose service. */
@@ -20,13 +20,13 @@ export interface LiveDatabase {
     container: string;
     /** Docker's word for its state, e.g. `running`. */
     status: string;
-    /** The container's own image, so tools & server always match. */
+    /** The container's own image, so tools and server always match. */
     image: string;
     mountPoint: string;
     env: Record<string, string>;
 }
 
-/** Where a copy of a database goes, & from there into the backup in place of the live volume. */
+/** Where a copy of a database goes, and from there into the backup in place of the live volume. */
 export interface Target {
     volume: string;
     /** The folder in `volume`, empty for all of it. */
@@ -134,13 +134,13 @@ export abstract class DatabaseEngine {
         options: CopyOptions,
     ): Promise<number | undefined>;
 
-    /** Loads a restored {@link dump} into the empty database & removes it, before Appwrite starts. */
+    /** Loads a restored {@link dump} into the empty database and removes it, before Appwrite starts. */
     async loadDump(
         _database: InstalledDatabase,
         _options: CopyOptions,
     ): Promise<void> {}
 
-    /** Runs a Bash script in a container like the service's own, with its image, volumes & variables. */
+    /** Runs a Bash script in a container like the service's own, with its image, volumes and variables. */
     protected async runInstead(
         service: string,
         script: string,
@@ -166,7 +166,7 @@ export abstract class DatabaseEngine {
     }
 
     /**
-     * Runs the database's own tools next to it, with its network & data, writing into an empty volume at `/snapshot`.
+     * Runs the database's own tools next to it, with its network and data, writing into an empty volume at `/snapshot`.
      *
      * @returns the bytes they wrote.
      */

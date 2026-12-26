@@ -65,7 +65,7 @@ export function filesScreen(
     };
 }
 
-/** What's in a backup, & what restoring or sharing it means. */
+/** What's in a backup, and what restoring or sharing it means. */
 export function drawFile(
     canvas: Canvas,
     rect: Rect,
@@ -79,7 +79,7 @@ export function drawFile(
         createdAt ? formatShortTime(createdAt).trim() : 'Backup',
         { right: createdAt ? ago(createdAt) : undefined },
     );
-    // the whole name, people look for it in the folder.
+    // the whole name, to find the file in the folder.
     const footer = wrap(`${name}, time in UTC`, inner.width);
     const last = inner.y + inner.height - footer.length;
     let y = inner.y;

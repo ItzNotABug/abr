@@ -16,7 +16,7 @@ const attempts = 5;
 export interface Share {
     file: SharedFile;
     downloads: Download[];
-    /** Resolves when the link ended & the last download with it. */
+    /** Resolves when the link ended and the last download with it. */
     ended: Promise<'expired' | 'stopped'>;
 }
 

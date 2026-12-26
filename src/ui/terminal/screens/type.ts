@@ -55,7 +55,7 @@ export const typeTexts: Record<BackupType, TypeTexts> = {
     },
 };
 
-/** What may happen to Appwrite during the backup, & whether it's encrypted. */
+/** What may happen to Appwrite during the backup, and whether it's encrypted. */
 export function typeScreen(
     known: Partial<BackupChoice>,
     overview: Overview,
@@ -129,7 +129,7 @@ export function typeScreen(
     };
 }
 
-/** How long Appwrite would be off, all types on the same scale. */
+/** How long Appwrite would be off, with the same scale for all types. */
 function drawTimes(
     canvas: Canvas,
     rect: Rect,
@@ -157,7 +157,7 @@ function drawTimes(
         });
         const x = inner.x + 17;
         const width = inner.width - 17;
-        // a bit before & after it, so that the line shows when Appwrite is back.
+        // a bit before and after it, so that the line shows when Appwrite is back.
         const off = estimate?.downtime
             ? Math.max(
                   1,

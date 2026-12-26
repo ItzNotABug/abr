@@ -19,7 +19,7 @@ export interface BackupCommand {
     encrypt?: boolean;
     /** Goes ahead even if the disk may be too small. */
     yes?: boolean;
-    /** Marks it as scheduled, & deletes the oldest of those beyond this number. */
+    /** Marks it as scheduled, and deletes the oldest of those beyond this number. */
     keep?: number;
 }
 
@@ -34,7 +34,7 @@ export async function backup(
     await acquireLock();
     const install = await readInstall();
     const overview = known ?? (await readOverview(install));
-    // it goes on while a person answers.
+    // goes on while the questions are open.
     const measuring = startMeasuring(overview, install, interrupt.signal);
     let choice: BackupChoice;
     let passphrase: string | null = null;
@@ -43,7 +43,7 @@ export async function backup(
             { type: options.type, encrypt: options.encrypt },
             overview,
         );
-        // before Appwrite is paused or stopped.
+        // asked now, not while Appwrite is paused or stopped.
         if (choice.encrypt) {
             passphrase =
                 passphraseVariable() ?? (await ui.askPassphrase('encrypt'));
@@ -75,7 +75,7 @@ export async function backup(
         progress: ui,
     });
     const done = report(result, install, Date.now() - startedAt);
-    // only once the new one is fine, also if the disk is too small for both.
+    // only once the new one is complete, even if the disk has no room for both.
     if (options.keep && !done.failed) {
         const old = deleteOld(options.keep, result, ui);
         if (old.length) done.facts.push(['Deleted', old.join(', ')]);
@@ -83,7 +83,7 @@ export async function backup(
     return done;
 }
 
-/** Tells about what killed runs left behind. Not removed, as nobody knows whether it's still needed. */
+/** Warns about leftovers of killed runs. Only the user can tell whether they're still needed. */
 async function warnLeftovers(ui: Ui): Promise<void> {
     const volumes = await leftoverVolumes();
     if (volumes.length) {

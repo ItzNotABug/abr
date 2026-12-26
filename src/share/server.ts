@@ -20,10 +20,10 @@ export interface ShareServer {
 }
 
 /**
- * Serves the page at `/` & the file at `/<name>`, both behind a password.
+ * Serves the page at `/` and the file at `/<name>`, both behind a password.
  * On localhost only, cloudflared runs on the same server.
  *
- * @param onDownload gets every download, once when it starts & once when it ends.
+ * @param onDownload gets every download, once when it starts and once when it ends.
  */
 export async function startServer(
     file: SharedFile,
@@ -32,7 +32,7 @@ export async function startServer(
     const server = http.createServer((request, response) =>
         answer(request, response, file, onDownload),
     );
-    // longer than cloudflared keeps idle connections, 90 s: it may reuse one that's just closed & fail with 502.
+    // longer than cloudflared keeps idle connections, 90 s: it may reuse one that's just closed and fail with 502.
     server.keepAliveTimeout = 120_000;
     server.headersTimeout = 125_000;
     await new Promise<void>((resolve, reject) => {
@@ -122,7 +122,7 @@ function send(
     );
 }
 
-/** Where a download goes on, as curl & browsers ask with `bytes=N-`. `null` sends the whole file. */
+/** Where a download goes on, as curl and browsers ask with `bytes=N-`. `null` sends the whole file. */
 function resumeAt(range = ''): number | null {
     const [, start] = /^bytes=(\d+)-$/.exec(range) ?? [];
     return start ? Number(start) : null;

@@ -15,7 +15,7 @@ import { drawDisk, drawFacts, drawOptions, type Option } from '../panels';
 import type { Screen } from '../window';
 import { drawBenefits, typeTexts } from './type';
 
-/** When, how & how many: everything about the daily backup at once. */
+/** When, how and how many: everything about the daily backup at once. */
 export function scheduleScreen(
     wanted: DailyBackup,
     overview: Overview,
@@ -108,12 +108,12 @@ export function scheduleScreen(
 
 function shift(daily: string, by: number): string {
     const [hours = 0, minutes = 0] = daily.split(':').map(Number);
-    // a day without a change of the clocks.
+    // a day on which the clocks don't change.
     const time = new Date(2000, 0, 1, hours, minutes + by);
     return time.toTimeString().slice(0, 5);
 }
 
-/** The time in large digits, & what follows from the plan. */
+/** The time in large digits, and what follows from the plan. */
 export function drawDay(
     canvas: Canvas,
     rect: Rect,
@@ -139,7 +139,7 @@ export function drawDay(
     ]);
 }
 
-/** Which backups stay, & whether the disk has room for them. */
+/** Which backups stay, and whether the disk has room for them. */
 export function drawKept(
     canvas: Canvas,
     rect: Rect,

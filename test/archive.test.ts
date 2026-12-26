@@ -125,7 +125,7 @@ describe('the backups folder', () => {
     const add = (name: string, content = 'x') =>
         fs.writeFileSync(path.join(dir, 'backups', name), content);
 
-    test('lists old & new backups, newest first', () => {
+    test('lists old and new backups, newest first', () => {
         add('backup-2026-01-02T03-04-05.tar.gz');
         add('backup-2026-12-25T10-00-00.tar.zst.gpg');
         add('backup-2026-06-01T00-00-00.tar.gz.gpg');

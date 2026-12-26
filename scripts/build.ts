@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import manifest from '../package.json';
 
 /**
- * Builds the npm packages into `dist`: one with the program for each platform, & `abr`, which starts the right one.
+ * Builds the npm packages into `dist`: one with the program for each platform, and `abr`, which starts the right one.
  *
  * `--aot` only builds for the system it runs on, so this needs a Mac with Docker: Linux programs come from containers.
  */

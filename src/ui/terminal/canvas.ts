@@ -20,14 +20,14 @@ export interface TextStyle {
     max?: number;
 }
 
-/** Eighths of a cell, from the left & from below. */
+/** Eighths of a cell, from the left and from below. */
 const fromLeft = ' ▏▎▍▌▋▊▉█';
 const fromBelow = ' ▁▂▃▄▅▆▇█';
 
-/** Longer lines are hard to follow, so wider windows have everything in the middle. */
+/** Longer lines are hard to read, so wider windows have empty sides. */
 const widest = 160;
 
-/** Draws on the screen by columns & rows. Everything a screen shows goes through here. */
+/** Draws on the screen by columns and rows. Everything a screen shows goes through here. */
 export class Canvas {
     readonly width: number;
     /** The columns of the window before the first one. */
@@ -115,7 +115,7 @@ export class Canvas {
         }
     }
 
-    /** A frame with a title in its line & something short on the right. Returns the room inside. */
+    /** A frame with a title in its line and something short on the right. Returns the room inside. */
     panel(
         rect: Rect,
         title: string,
@@ -169,7 +169,7 @@ export class Canvas {
         });
     }
 
-    /** Something that fills up. Full means full. */
+    /** Something that fills up. It only looks full at 100%. */
     bar(
         x: number,
         y: number,
@@ -241,7 +241,7 @@ function eighths(share: number, width: number): string {
     return '█'.repeat(Math.floor(total / 8)) + (rest ? fromLeft[rest] : '');
 }
 
-/** A list on the left & what it means on the right. The same on every screen, so that nothing jumps between them. */
+/** A list on the left and what it means on the right. The same on every screen, so that nothing jumps between them. */
 export function columns(
     canvas: Canvas,
     { x, y, width, height }: Rect,
@@ -272,7 +272,7 @@ function shorten(text: string, max: number): string {
     return Bun.sliceAnsi(text, 0, max, '…');
 }
 
-/** Breaks text between words, & words that are too long anywhere. */
+/** Breaks text between words, and words that are too long anywhere. */
 export function wrap(text: string, width: number): string[] {
     return Bun.wrapAnsi(text, width, { hard: true }).split('\n');
 }

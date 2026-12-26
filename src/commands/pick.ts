@@ -12,7 +12,7 @@ import { shareable } from '../ui/text';
 import type { Ui } from '../ui/ui';
 
 /**
- * The backup from `--file`, by its name or path, or the one a person picks.
+ * The backup from `--file`, by its name or path, or the one the user picks.
  *
  * @param setup what's here now, to compare it with the backups.
  */

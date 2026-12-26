@@ -28,7 +28,7 @@ interface AnswerOption {
 const tableWidth = 76;
 
 /**
- * The last look before a restore deletes what's here. Pressing Enter twice by habit must not get past it.
+ * The last look before a restore deletes what's here. Pressing Enter twice must not get past it.
  *
  * @param saved the backup that was just made of this server, `null` if there's none.
  */
@@ -129,7 +129,7 @@ export function confirmScreen(
     };
 }
 
-/** What's deleted, what comes instead & what else to know. Returns the row after it. */
+/** What's deleted, what comes instead and what else to know. Returns the row after it. */
 function drawChanges(
     canvas: Canvas,
     rect: Rect,
@@ -174,7 +174,7 @@ function drawChanges(
     return drawFacts(canvas, { ...below(rect, end + gap), width }, facts);
 }
 
-/** A row of the table: what's here now, & what the backup has instead. */
+/** A row of the table: what's here now, and what the backup has instead. */
 interface Change {
     label: string;
     now: string;
@@ -193,7 +193,7 @@ function listChanges(
         .map((name) => {
             const now = current.get(name);
             const then = contents.volumes.get(name);
-            // what's lost goes before what's new, & both before the rest.
+            // what's lost goes before what's new, and both before the rest.
             const rank = then === undefined ? 0 : now === undefined ? 1 : 2;
             return { name, now, then, rank };
         })
@@ -253,7 +253,7 @@ function drawTable(
     });
     rows.forEach((row, i) => {
         const isTotal = i === rows.length - 1;
-        // a line between the volumes & their sum.
+        // a line between the volumes and their sum.
         const y = inner.y + 1 + i + (isTotal ? 1 : 0);
         if (isTotal) {
             canvas.text(inner.x, y - 1, '─'.repeat(inner.width), {
@@ -268,7 +268,7 @@ function drawTable(
     });
 }
 
-/** The time between the backup & now, which a restore takes away. */
+/** The time between the backup and now, which a restore takes away. */
 function drawTimeLine(
     canvas: Canvas,
     { x, y, width }: Omit<Rect, 'height'>,
@@ -287,7 +287,7 @@ function drawTimeLine(
     });
 }
 
-/** What the table can't say. The first ones matter most, as a small window may not have room for all. */
+/** What the table doesn't show. The most important first, as a small window may not have room for all. */
 function listFacts(plan: RestorePlan, saved: BackupFile | null): Fact[] {
     const { removal, folder } = plan;
     const facts: Fact[] = [{ label: 'Replaces', value: describeTarget(plan) }];
@@ -335,7 +335,7 @@ function drawPutBack(canvas: Canvas, rect: Rect, plan: RestorePlan): number {
     ]);
 }
 
-/** An answer in one row. Returns the column after its label. */
+/** An answer in one row. */
 function drawAnswer(
     canvas: Canvas,
     { x, y, width }: Omit<Rect, 'height'>,
@@ -357,7 +357,7 @@ function drawAnswer(
     });
 }
 
-/** The safe answer, & the other one in a heavy frame of its own with the field. */
+/** The safe answer, and the other one in a heavy frame of its own with the field. */
 function drawDelete(
     canvas: Canvas,
     { x, y, width }: Rect,

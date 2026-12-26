@@ -32,7 +32,7 @@ function escape(text: string): string {
     return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
-/** The page behind a link: the download & how to restore it. */
+/** The page behind a link: the download and how to restore it. */
 export function sharePage(share: SharedFile): string {
     const name = escape(share.name);
     const command = (text: string) => `<pre class="cmd">${escape(text)}</pre>`;
@@ -59,12 +59,12 @@ export function sharePage(share: SharedFile): string {
 </dl>
 <a class="download" href="${escape(encodeURIComponent(share.name))}" download>Download backup</a>
 <h2><span>1</span>Or download with curl</h2>
-<p>Asks for the password & resumes if the connection drops.</p>
+<p>Asks for the password and resumes if the connection drops.</p>
 ${command(curlCommand(share))}
 <h2><span>2</span>Restore it</h2>
-<p>Put it in <code>backups/</code> next to your <code>appwrite/</code> folder, then run <code>abr restore</code> & enter the backup's passphrase. Or decrypt it yourself:</p>
+<p>Put it in <code>backups/</code> next to your <code>appwrite/</code> folder, then run <code>abr restore</code> and enter the backup's passphrase. Or decrypt it yourself:</p>
 ${command(`gpg -d ${quote(share.name)} > ${quote(share.name.replace(/\.gpg$/, ''))}`)}
-<footer>Shared with ABR. The password & passphrase come from the sender, separately from this link.</footer>
+<footer>Shared with ABR. The password and passphrase come from the sender, separately from this link.</footer>
 </main>
 </body>
 </html>

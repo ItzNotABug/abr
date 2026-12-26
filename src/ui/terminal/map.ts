@@ -15,12 +15,12 @@ interface Block extends Rect {
 const smallest = { width: 11, height: 4 };
 /** Enough for the longest names. */
 const comfortableWidth = 14;
-/** Columns & rows between blocks. */
+/** Columns and rows between blocks. */
 const gap = { column: 1, row: 1 };
 
 /**
  * Arranges volumes as blocks, as large as their share of the data. The same volumes always get the same places,
- * so a map looks the same before, during & after a job.
+ * so a map looks the same before, during and after a job.
  */
 function layOutMap(sizes: Map<string, number>, rect: Rect): Block[] {
     const sorted = [...sizes].sort(([, a], [, b]) => b - a);
@@ -60,7 +60,7 @@ function isReadable({ width, height, label }: Block): boolean {
     );
 }
 
-/** Halves the blocks & the room between them, again & again. */
+/** Halves the blocks and the room between them, again and again. */
 function place(blocks: Omit<Block, keyof Rect>[], rect: Rect): Block[] {
     const [first] = blocks;
     if (!first) return [];
@@ -147,7 +147,7 @@ export function drawMap(
     }
 }
 
-/** The same map during a job. Its labels have rows of their own, so that the pink never runs through text. */
+/** The same map during a job. Its labels have rows of their own, so that the bar never runs through text. */
 export function drawMovingMap(
     canvas: Canvas,
     rect: Rect,

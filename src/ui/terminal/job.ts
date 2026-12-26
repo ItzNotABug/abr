@@ -42,7 +42,7 @@ export class Job implements Progress {
 
     /**
      * @param expected the volumes with their sizes, if they're known before the job measured them.
-     * @param before a job that failed & is done again. Appwrite is still off.
+     * @param before the previous job, if any. Appwrite may still be off because of it.
      */
     constructor(
         readonly command: CommandName,
@@ -55,7 +55,7 @@ export class Job implements Progress {
         this.offSince = before.offSince;
     }
 
-    /** The {@link share} for people. 100% only shows once Appwrite answers again, on the result. */
+    /** The {@link share} as shown. It stops at 99%, as only the result says that all is done. */
     get percent(): number | null {
         const { share } = this;
         return share === null ? null : Math.min(99, Math.floor(share * 100));
@@ -91,7 +91,7 @@ export class Job implements Progress {
         };
     }
 
-    /** Since bytes move, measuring & removing before it say nothing about the time left. */
+    /** The time since the first bytes moved. The steps before say nothing about the time left. */
     get elapsed(): number {
         return this.#movingSince === null ? 0 : Date.now() - this.#movingSince;
     }
@@ -103,7 +103,7 @@ export class Job implements Progress {
     }
 
     plan(names: string[]): void {
-        // steps that are done stay, e.g. measuring before a backup.
+        // steps from an earlier plan stay in the list, e.g. measuring before a backup.
         this.#finishStep();
         this.steps = [
             ...this.steps.filter(({ took }) => took !== null),

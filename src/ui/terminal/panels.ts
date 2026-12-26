@@ -15,7 +15,6 @@ import { drawMap, volumeColor } from './map';
 import type { Color } from './theme';
 import { drawKey } from './window';
 
-/** What several screens draw inside of their panels. */
 
 const labelWidth = 12;
 
@@ -98,7 +97,7 @@ export function drawOptions<T extends Option>(
     return row - gap;
 }
 
-/** Backups with their time, age & size. */
+/** Backups with their time, age and size. */
 export function drawBackups(
     canvas: Canvas,
     { x, y, width, height }: Rect,
@@ -116,7 +115,7 @@ export function drawBackups(
     } = {},
 ): void {
     const total = backups.length + after;
-    // the last row tells about those that don't fit.
+    // the last row says how many don't fit.
     const rows = total > height ? height - 1 : height;
     backups.slice(0, rows).forEach((backup, i) => {
         const row = y + i;
@@ -134,7 +133,7 @@ export function drawBackups(
         const start = selected ? x + 2 : x;
         const end = x + width;
         const { createdAt, encrypted, name, size } = backup;
-        // the exception, encryption is what one expects. Narrow lists have it instead of the age.
+        // only marks the exception, as most are encrypted. Narrow lists show it instead of the age.
         const isWide = end - start >= 46;
         if (createdAt) {
             canvas.text(start, row, formatShortTime(createdAt), style);
@@ -163,7 +162,7 @@ export function drawBackups(
 
 const daysShown = 28;
 
-/** The size of the newest backup of each day, over the last four weeks. Shows gaps & how backups grow. */
+/** The size of the newest backup of each day, over the last four weeks. Shows gaps and how backups grow. */
 export function drawSizes(
     canvas: Canvas,
     { x, y, height }: Pick<Rect, 'x' | 'y' | 'height'>,
@@ -181,7 +180,7 @@ export function drawSizes(
     });
 }
 
-/** A cell per day of the last four weeks. The gaps are the message. */
+/** A cell per day of the last four weeks, empty without a backup. */
 export function drawHistory(
     canvas: Canvas,
     x: number,
@@ -262,7 +261,7 @@ export function drawVolumes(
         const then = old?.[volume];
         if (!sizes || then === undefined) return;
         const change = size(volume) - then;
-        // smaller changes are noise.
+        // smaller changes happen all the time.
         if (Math.abs(change) < 1024 * 1024) return;
         canvas.textRight(
             x + width,
@@ -281,7 +280,7 @@ export function drawVolumes(
     }
 }
 
-/** How full the disk is, & what's added to it. */
+/** How full the disk is, and what's added to it. */
 export function drawDisk(
     canvas: Canvas,
     { x, y, width }: Area,

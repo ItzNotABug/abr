@@ -7,13 +7,13 @@ import { tasks } from '../../text';
 import { below, wrap, type Canvas, type Rect } from '../canvas';
 import type { Hint, Screen } from '../window';
 
-/** How long a pressed copy key answers in its own hint. */
+/** How long the hint of a copy key confirms that it was pressed. */
 const answerTime = 2000;
 
-/** When the time left stands out. */
+/** The time left from which it stands out. */
 const soon = 2 * 60 * 1000;
 
-/** The link with everything one needs to send it, & who downloads. */
+/** The link with everything to send along, and the downloads. */
 export function shareScreen(
     { file, downloads }: Share,
     copy: (text: string) => void,
@@ -37,7 +37,7 @@ export function shareScreen(
         title: tasks.share,
         draw(canvas, body) {
             if (isCodeOpen) {
-                // alone, in the whole window but the keys.
+                // in the whole window, only the keys stay.
                 canvas.clear();
                 const x = Math.floor((canvas.width - code.size) / 2);
                 const rows = Math.ceil(code.size / 2);
@@ -79,7 +79,7 @@ export function shareScreen(
     };
 }
 
-/** What to send in the order one does it, without frames so that it can be selected. Returns the row after it. */
+/** What to send, in that order. Without frames, so that it can be selected. Returns the row after it. */
 function drawAccess(
     canvas: Canvas,
     { x, y: top, width }: Rect,
@@ -164,7 +164,7 @@ function drawDownloads(
         );
         return;
     }
-    // the last row tells about those that don't fit.
+    // the last row says how many don't fit.
     const rows =
         downloads.length > inner.height ? inner.height - 1 : inner.height;
     const shown = downloads.slice(-rows);

@@ -48,7 +48,7 @@ export class MongoDB extends DatabaseEngine {
             isHarmless: (line) =>
                 line.endsWith('reading password from standard input') ||
                 line.trim() === 'Enter password for mongo user:',
-            // asked for on stdin, mongodump has no variable for it.
+            // through stdin, as mongodump has no variable for the password.
             script: checkedCopy({
                 script: `printf '%s\\n' "$ABR_PASSWORD" | mongodump --quiet --host=127.0.0.1 --username="$ABR_USER" --authenticationDatabase=admin --oplog --gzip --out=/snapshot/${this.dump}`,
                 tables: `mongosh --quiet --nodb --eval '${listCollections}'`,
@@ -64,7 +64,7 @@ done | xargs -0r zcat | grep -oE '"uuid":"[0-9a-f]+"' | cut -d'"' -f4`,
 
     /**
      * Loads the dump with a temporary server without passwords, as the dump brings the users back
-     * & restoring them would end mongorestore's own login.
+     * and restoring them would end mongorestore's own login.
      */
     override async loadDump(
         { service }: InstalledDatabase,
@@ -81,7 +81,7 @@ ulimit -n "$hard" || true
 fail() { tail -n 20 "$1" >&2; exit 1; }
 cd ${this.dataDir}
 mongod --dbpath ${this.dataDir} --bind_ip 127.0.0.1 --fork --logpath /tmp/mongod.log --quiet >/dev/null || fail /tmp/mongod.log
-# \`--stopOnError\`, it otherwise skips documents it can't insert & still exits 0.
+# \`--stopOnError\`, it otherwise skips documents it can't insert and still exits 0.
 if [ -d ${this.dump} ]; then
   echo "@$(find ${this.dump} -name '*.bson.gz' | wc -l)" >&2
   # it waits more than it computes, so more at once than there are CPUs.

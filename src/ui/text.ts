@@ -26,7 +26,7 @@ export const tasks: Record<CommandName, string> = {
     share: 'Share from',
 };
 
-/** A volume's name for people, e.g. `Uploads` for `appwrite_appwrite-uploads`. */
+/** A volume's name on screens, e.g. `Uploads` for `appwrite_appwrite-uploads`. */
 export function volumeLabel(volume: string): string {
     const engine = engines.find((known) => known.volume === volume);
     if (engine) return engine.name;
@@ -66,7 +66,7 @@ export function keptFacts({
     return kept.map((value, i) => [i ? '' : 'Kept', value]);
 }
 
-/** What a backup by an old ABR may lack, & isn't here either. */
+/** Files that an old backup may lack and that aren't here either. */
 export function missingFacts({
     file,
     contents,
@@ -88,7 +88,7 @@ export function missingFacts({
     ];
 }
 
-/** What exactly is replaced: a server can have more than one Appwrite. */
+/** Names the Appwrite that's replaced, as a server can have more than one. */
 export function describeTarget({ removal }: RestorePlan): string {
     return [
         appwriteDir(),
@@ -99,7 +99,7 @@ export function describeTarget({ removal }: RestorePlan): string {
     ].join(', ');
 }
 
-/** Whether encryption lets a backup leave this server. */
+/** The backups that may leave this server: only encrypted ones. */
 export function shareable(backups: BackupFile[]): BackupFile[] {
     return backups.filter(({ encrypted }) => encrypted);
 }

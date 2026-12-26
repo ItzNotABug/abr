@@ -29,7 +29,7 @@ export interface RestoreCommand {
     yes?: boolean;
 }
 
-/** `abr restore`: checks a backup, shows what it replaces, & only then replaces it. */
+/** `abr restore`: checks a backup, shows what it replaces, and only then replaces it. */
 export async function restore(
     { file: name, yes }: RestoreCommand,
     context: Context,
@@ -43,7 +43,7 @@ export async function restore(
     }
     await requireDocker();
     await acquireLock();
-    // refuses another folder's Appwrite before a long check. The plan looks again.
+    // fails early if the Appwrite here belongs to another folder, as checking a backup takes long.
     const { setup } = await readCurrent();
 
     const file = await pickBackup(name, 'restore', ui, setup);
@@ -60,7 +60,7 @@ export async function restore(
         let saved: BackupFile | null = null;
         while (!yes && (await ui.confirmRestore(plan, saved)) === 'backup') {
             saved = await backUpFirst(context);
-            // it took some of the disk.
+            // again, as the new backup takes up space.
             plan = await planRestore(file, contents, options);
         }
 
@@ -111,7 +111,7 @@ function report(
     };
 }
 
-/** The `appwrite` folder gets another name, & the backup's path would be wrong. */
+/** The restore renames the `appwrite` folder, so a backup inside of it couldn't be found anymore. */
 function requireOutside({ path: file }: BackupFile): void {
     if (insideOf(appwriteDir(), file) === null) return;
     throw new AbrError(
@@ -120,7 +120,7 @@ function requireOutside({ path: file }: BackupFile): void {
     );
 }
 
-/** Saves what a restore is about to delete. A person who changes their mind, or a failure, leads back to the question. */
+/** Backs up what a restore is about to delete. `null` if that was cancelled or failed. */
 async function backUpFirst(context: Context): Promise<BackupFile | null> {
     const next = 'back to the restore';
     try {
@@ -135,7 +135,7 @@ async function backUpFirst(context: Context): Promise<BackupFile | null> {
     }
 }
 
-/** Checks the backup, & asks again for a passphrase that doesn't open it. */
+/** Checks the backup, and asks again for a passphrase that doesn't open it. */
 async function checkWithPassphrase(
     file: BackupFile,
     { ui, interrupt }: Context,

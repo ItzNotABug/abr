@@ -1,7 +1,7 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { compose } from './compose';
 
-/** Stops or pauses the install's containers for a backup & brings back the ones that were running. */
+/** Stops or pauses the install's containers for a backup and brings back the ones that were running. */
 export class Stack {
     #state: 'running' | 'paused' | 'stopped' = 'running';
     #services: string[] = [];
@@ -79,7 +79,6 @@ export async function readStack(): Promise<StackState> {
     };
 }
 
-/** Starts Appwrite with its current Compose files. */
 export function start(): Promise<string> {
     return compose(['up', '-d']);
 }
@@ -90,7 +89,7 @@ const startLimit = 3 * 60 * 1000;
 /** Waits until Appwrite's API answers, `false` if it doesn't within a few minutes. */
 export async function answers(signal: AbortSignal): Promise<boolean> {
     const deadline = Date.now() + startLimit;
-    // like its own healthcheck. PHP for images without curl.
+    // the same request as its own healthcheck, with PHP for images without curl.
     const script = `host="Host: \${_APP_DOMAIN:-localhost}"; url=http://localhost/v1/health/version
 curl -fsS -m 5 -o /dev/null -H "$host" $url || php -r 'exit(file_get_contents($argv[2], false, stream_context_create(["http" => ["header" => $argv[1], "timeout" => 5]])) === false ? 1 : 0);' "$host" $url`;
     while (Date.now() < deadline && !signal.aborted) {

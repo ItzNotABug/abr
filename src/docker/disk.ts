@@ -2,7 +2,7 @@ import { AbrError } from '../errors';
 import { helperImage } from './helper';
 import { Temporary } from './temporary';
 
-/** A disk & its free bytes. Its size identifies it: Docker's layers & volumes report other ids for the same disk. */
+/** A disk and its free bytes. Its size identifies it: Docker's layers and volumes report other ids for the same disk. */
 export interface Disk {
     size: number;
     free: number;
@@ -20,7 +20,7 @@ export interface Measure {
 }
 
 /**
- * Measures volumes & the free space next to them.
+ * Measures volumes and the free space next to them.
  *
  * @param volumes existing ones, `docker run` would create the others.
  * @param folder a folder on the server, measured as {@link Measure.folder}.

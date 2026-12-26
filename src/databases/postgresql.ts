@@ -1,7 +1,7 @@
 import { volumeName } from '../appwrite/volumes';
 import { DatabaseEngine, type CopyOptions, type LiveDatabase } from './engine';
 
-/** Copied as files by `pg_basebackup`, with the indexes & settings, so a restore only unpacks it like any other volume. */
+/** Copied as files by `pg_basebackup`, with the indexes and settings, so a restore only unpacks it like any other volume. */
 export class PostgreSQL extends DatabaseEngine {
     readonly id = 'postgresql';
     readonly name = 'PostgreSQL';
@@ -19,7 +19,7 @@ export class PostgreSQL extends DatabaseEngine {
             script: `copy=/snapshot/$(realpath -m --relative-to=${live.mountPoint} "$PGDATA")
 [[ $copy != */..* ]] || { echo 'its data is outside of its volume.' >&2; exit 1; }
 pg_basebackup --pgdata="$copy" --checkpoint=fast
-# every file against the server's checksums, & that its log is complete.
+# every file against the server's checksums, and that its log is complete.
 pg_verifybackup --quiet "$copy"
 chown -R postgres:postgres /snapshot`,
         });

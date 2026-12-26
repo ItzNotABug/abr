@@ -88,12 +88,13 @@ export async function writeArchive(
                 '-c',
                 `set -eo pipefail
 umask 077
-# the passphrase is the first line, then come the names for tar. An empty one ends them, without it ABR is gone.
+# the passphrase is the first line, then come the names for tar, up to an empty line. Without that one, ABR was killed
+# and the archive is incomplete.
 IFS= read -r pass
 names() { while IFS= read -r name; do [ -n "$name" ] || return 0; echo "$name"; done; return 1; }
 # whatever fails ends all of it, as tar may still wait for names. Its 1 is a file that changed while it was read.
 run() { "$@" || [ "$1 $?" = 'tar 1' ] || kill -KILL 0; }
-# past the server's memory: often faster on virtual servers, & other files stay in there. Not every disk can.
+# writes past the page cache if the disk can: often faster on virtual servers, and other files stay cached.
 direct=; dd if=/dev/zero of="/archive/$1" bs=4K count=1 oflag=direct status=none 2>/dev/null && direct=oflag=direct
 ${steps.map((step) => `run ${step}`).join(' | ')}
 [ -z "$2" ] || chown "$2" "/archive/$1"`,
@@ -125,7 +126,7 @@ ${steps.map((step) => `run ${step}`).join(' | ')}
     return changed;
 }
 
-/** What to mount & what to tell tar, so that the archive has `backup/appwrite/<file>` & `backup/<volume>/…`. */
+/** What to mount and what to tell tar, so that the archive has `backup/appwrite/<file>` and `backup/<volume>/…`. */
 function layOut({ sources, files, leftOut }: ArchiveContents) {
     const mounts = files.map(
         (file) =>

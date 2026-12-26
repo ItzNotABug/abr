@@ -43,7 +43,7 @@ export interface BackupResult {
     answers: boolean;
 }
 
-/** Makes a backup. Appwrite runs again & nothing temporary is left when this returns, throws or is interrupted. */
+/** Makes a backup. Appwrite runs again and nothing temporary is left when this returns, throws or is interrupted. */
 export async function createBackup({
     install,
     measure,
@@ -82,7 +82,7 @@ export async function createBackup({
     let interruptedAt = 0;
     let downtime = 0;
     let isUp = true;
-    // whether its last save worked, as far as ABR knows.
+    // whether Redis's last save worked, as far as ABR knows.
     let isRedisFine = true;
 
     interrupt.onForce(() => {
@@ -93,7 +93,7 @@ export async function createBackup({
     try {
         const save = async (command: 'save' | 'bgsave') => {
             if (!sizes.has(redisVolume)) return;
-            // if ABR is stopped meanwhile, only a `bgsave` goes on & can still fail.
+            // if ABR is stopped meanwhile, only a `bgsave` goes on and can still fail.
             isRedisFine = command === 'save';
             isRedisFine = await saveRedis(command, progress, signal);
         };
@@ -120,7 +120,7 @@ export async function createBackup({
             sources.set(engine.volume, source);
         }
 
-        // the plain one is the quickest, & Appwrite pauses in a moment anyway.
+        // `save` blocks Redis, so no job comes in before the pause.
         if (type === 'semi-hot') await save('save');
         if (type !== 'hot') {
             progress.next();
@@ -136,7 +136,7 @@ export async function createBackup({
             }
         }
 
-        // after the databases: a job or a file for what's in them has to be there too.
+        // after the databases, so that the backup also has the jobs and files for what's in them.
         if (type === 'hot' && sizes.has(redisVolume)) {
             sources.set(redisVolume, {
                 volume: redisVolume,
@@ -160,7 +160,7 @@ export async function createBackup({
                 let start = 0;
                 for (const [volume, source] of sources) {
                     const isCopy = copied.has(volume);
-                    // tar isn't there before a copy is done.
+                    // tar isn't this far yet, or it waits for the copy.
                     if (position <= start || (isCopy && !source.size)) return;
                     const size = sizes.get(volume) ?? 0;
                     const inFile = source.size ?? size;
@@ -187,7 +187,7 @@ export async function createBackup({
         }
         // also ends a copy that still runs although the file failed.
         warnLeft(await temporary.remove(), progress);
-        // now that there's room again.
+        // the partial file is gone, so there may be room for a save again.
         if (!isRedisFine) await reviveRedis(progress);
     }
 
@@ -228,7 +228,7 @@ const interruptionSteps = {
     cold: { before: ['Stop Appwrite'], after: ['Start Appwrite'] },
 };
 
-/** A backup that was killed leaves Appwrite paused. The next one would find nothing to pause, & nothing to resume. */
+/** A backup that was killed leaves Appwrite paused. The next one would only find paused containers, and leave them like that. */
 async function requireNotPaused(): Promise<void> {
     if (!(await pausedServices()).length) return;
     throw new AbrError(
@@ -237,11 +237,11 @@ async function requireNotPaused(): Promise<void> {
     );
 }
 
-/** Whether Redis says so about its saves. */
+/** A shell function that looks for a line in what Redis tells about its saves. */
 const askRedis = `is() { redis-cli info persistence | grep -q "^$1"; }`;
 
 /**
- * Redis only writes to its volume now & then, by default once an hour. Its queue has jobs that nobody may lose.
+ * Lets Redis write everything to its volume. It does that about once an hour, so the newest jobs are only in memory.
  *
  * @param command `save` stops Redis for everyone until it's done, which takes seconds with a few hundred MB.
  * @returns whether it worked.
@@ -253,7 +253,7 @@ async function saveRedis(
 ): Promise<boolean> {
     const script = `${askRedis}
 fail() { echo "$1."' "docker compose logs redis" says why.' >&2; exit 1; }
-# Redis may be at it already, & only does one at a time.
+# Redis may be at it already, and only does one at a time.
 while is rdb_bgsave_in_progress:1; do sleep 1; done
 answer=$(redis-cli -e ${command} 2>&1) || fail "$answer"
 while is rdb_bgsave_in_progress:1; do sleep 1; done
@@ -277,7 +277,7 @@ is rdb_last_bgsave_status:err || exit 0
 while is rdb_bgsave_in_progress:1; do sleep 1; done
 is rdb_last_bgsave_status:ok || redis-cli -e save || echo refuses`;
     const answer = await compose(['exec', '-T', 'redis', 'sh', '-c', script])
-        // it isn't running, so it has nothing to refuse.
+        // Redis isn't running, so it can't refuse writes.
         .catch(() => '');
     if (!answer.includes('refuses')) return;
     progress.warn(
@@ -285,7 +285,7 @@ is rdb_last_bgsave_status:ok || redis-cli -e save || echo refuses`;
     );
 }
 
-/** Even a new database has more. With less, its data is somewhere else & the backup would be worthless. */
+/** Even a new database has more. With less, its data is somewhere else and the backup would be worthless. */
 const leastData = 1024 * 1024;
 
 /**
@@ -366,7 +366,7 @@ function warnChanged(changed: string[], progress: Progress): void {
 }
 
 /**
- * Brings Appwrite back, & tells whether it answers. A failure is only reported, so it can't hide why the backup
+ * Brings Appwrite back, and tells whether it answers. A failure is only reported, so it can't hide why the backup
  * failed.
  */
 async function bringBack(
@@ -380,7 +380,7 @@ async function bringBack(
         // a resumed Appwrite answers right away.
         if (type === 'cold') {
             progress.appwrite('starting');
-            // after Ctrl+C nobody waits for it.
+            // Ctrl+C ends the wait early, which is no failure.
             if (!(await answers(signal)) && !signal.aborted) return false;
         }
         progress.appwrite('running');

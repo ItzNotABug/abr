@@ -32,10 +32,10 @@ import { stopScreen } from './screens/stop';
 import { typeScreen } from './screens/type';
 import { serverName, Window, type Screen, type Status } from './window';
 
-/** The full screen, for a person in a terminal. */
+/** The full screen in a terminal. */
 export class TerminalUi implements Ui {
-    /** Prints what stays in the terminal after the full screen is gone. */
     readonly canAsk = true;
+    /** Prints what stays in the terminal after the full screen is gone. */
     readonly #afterwards = new PlainUi();
     #receipts: (() => void)[] = [];
     #overview: Overview | null = null;
@@ -64,11 +64,9 @@ export class TerminalUi implements Ui {
         for (const print of receipts) print();
     }
 
-    // questions
-
     chooseCommand(overview: Overview): Promise<CommandName> {
         this.#overview = overview;
-        // a new round, what an earlier one did is over.
+        // the start screen doesn't belong to the last command anymore.
         this.#job = null;
         return this.#ask((done, cancel) => startScreen(overview, done, cancel));
     }
@@ -145,12 +143,10 @@ export class TerminalUi implements Ui {
         );
     }
 
-    // progress
-
     begin(command: CommandName, expected?: Map<string, number>): void {
         const { measure, backups } = this.#overview ?? {};
         const last = backups?.[0]?.details?.volumes;
-        // a backup is about as large as what the start screen measured, or as the last one.
+        // until the backup measures again, the start screen's sizes or those of the last backup are close.
         const known =
             command === 'backup'
                 ? (measure?.sizes ?? new Map(Object.entries(last ?? {})))
@@ -164,7 +160,7 @@ export class TerminalUi implements Ui {
         const job = this.#job;
         if (!job) return;
         job.plan(steps);
-        // a question may have taken its place.
+        // a question may be on the screen.
         this.window.show(progressScreen(job));
     }
 
@@ -196,7 +192,7 @@ export class TerminalUi implements Ui {
         this.#job?.warn(message);
         this.window.redraw();
         const print = () => this.#afterwards.warn(message);
-        // the last words before a forced exit.
+        // the full screen is gone already, as in a forced exit.
         if (this.window.isClosed) print();
         else this.#receipts.push(print);
     }
@@ -208,8 +204,6 @@ export class TerminalUi implements Ui {
     downloadChanged(_download: Download): void {
         this.window.redraw();
     }
-
-    // endings
 
     async showReport(report: Report, next = 'quit'): Promise<void> {
         this.#receipts.push(() => void this.#afterwards.showReport(report));
@@ -237,7 +231,7 @@ export class TerminalUi implements Ui {
         return { backups, onClose };
     }
 
-    /** Shows a last screen until a key is pressed, or a signal says that nobody is there. */
+    /** Shows a last screen until a key is pressed, or a signal ends ABR. */
     async #acknowledge(create: (close: () => void) => Screen): Promise<void> {
         const { signal, hasTerminal } = this.interrupt;
         if (signal.aborted || !hasTerminal || this.window.isClosed) return;
@@ -248,7 +242,7 @@ export class TerminalUi implements Ui {
         );
     }
 
-    /** Shows a screen until it's answered. Ctrl+C & signals end the question too. */
+    /** Shows a screen until it's answered. Ctrl+C and signals end the question too. */
     #ask<T>(
         create: (done: (answer: T) => void, cancel: () => void) => Screen,
     ): Promise<T> {
@@ -285,7 +279,7 @@ export class TerminalUi implements Ui {
         );
     }
 
-    /** Keeps the tab's title at how far the job is. */
+    /** Shows how far the job is in the tab's title. */
     #showShare(): void {
         const percent = this.#job?.percent ?? null;
         if (percent === null || percent === this.#shownPercent) return;

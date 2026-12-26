@@ -31,7 +31,7 @@ export function appwriteDir(): string {
     return path.join(process.cwd(), 'appwrite');
 }
 
-/** The Compose config of an install, resolved by Compose itself: `.env`, overrides, profiles & quoting. */
+/** The Compose config of an install, resolved by Compose itself: `.env`, overrides, profiles and quoting. */
 export async function readCompose(
     cwd?: string,
     env?: Record<string, string>,
@@ -73,7 +73,7 @@ function readEnv(dir: string): NodeJS.Dict<string> {
         const text = fs.readFileSync(path.join(dir, '.env'), 'utf8');
         return parseEnv(text) as NodeJS.Dict<string>;
     } catch {
-        // no `.env`, which is checked where it matters.
+        // there may be no `.env`. Backups and restores check for it themselves.
         return {};
     }
 }

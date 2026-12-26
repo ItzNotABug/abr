@@ -74,7 +74,7 @@ const mainDatabase = (install: ReturnType<typeof describeInstall>) =>
     install.databases.find(({ isMain }) => isMain)?.engine.id;
 
 describe('databases', () => {
-    test('1.8 has no adapter variable & only MariaDB', () => {
+    test('1.8 has no adapter variable and only MariaDB', () => {
         const install = describeInstall(
             config({ mariadb }, null, '1.8.1'),
             dir,
@@ -98,7 +98,7 @@ describe('databases', () => {
             adapter,
             'clickhouse',
         ]);
-        // without a fixed name, Compose makes one of project & service.
+        // without a fixed name, Compose makes one of project and service.
         expect(install.databases.at(-1)?.container).toBe(
             'appwrite-clickhouse-1',
         );
@@ -130,7 +130,7 @@ describe('databases', () => {
 });
 
 describe('what goes into a backup', () => {
-    test('Appwrite’s volumes, but no caches & nothing foreign', () => {
+    test('Appwrite’s volumes, but no caches and nothing foreign', () => {
         const input = config({ mariadb });
         input.volumes = {
             ...input.volumes,
@@ -151,7 +151,7 @@ describe('what goes into a backup', () => {
         ]);
     });
 
-    test('Compose files, .env & mounted files, but no folders or files elsewhere', () => {
+    test('Compose files, .env and mounted files, but no folders or files elsewhere', () => {
         fs.writeFileSync(path.join(dir, 'clickhouse-init.sh'), '');
         fs.writeFileSync(path.join(dir, 'docker-compose.override.yml'), '');
         fs.mkdirSync(path.join(dir, 'data'));

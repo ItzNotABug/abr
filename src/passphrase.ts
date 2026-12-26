@@ -3,7 +3,7 @@ import { UsageError } from './errors';
 /** What's wrong with a passphrase, `null` if it's fine. */
 export function passphraseProblem(passphrase: string): string | null {
     if (!passphrase) return 'Enter a passphrase.';
-    // GPG reads up to the first line break & tools may trim the ends: such a backup could never be opened.
+    // GPG reads up to the first line break and tools may trim the ends: such a backup could never be opened.
     if (/[\r\n]/.test(passphrase)) return 'It can’t have line breaks.';
     if (passphrase.trim() !== passphrase) {
         return 'It can’t start or end with a space.';

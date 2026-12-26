@@ -1,7 +1,7 @@
 /** What Appwrite is doing while ABR works. */
 export type AppwriteState = 'running' | 'paused' | 'stopped' | 'starting';
 
-/** How the engine tells a screen what it does. It never knows who listens. */
+/** What a backup or restore tells while it works, for a screen or a log. */
 export interface Progress {
     /** All steps, in order, before the first one starts. */
     plan(steps: string[]): void;
@@ -9,13 +9,13 @@ export interface Progress {
     next(): void;
     /** How far the current step is, for steps that aren't about volumes. */
     amount(done: number, total: number): void;
-    /** The volumes the job moves & their bytes, in order. All of them together are the whole job. Of estimated ones only the share is right. */
+    /** The volumes the job moves and their bytes, in order. Together they are the whole job. The bytes of estimated ones are a guess, only how far they are is right. */
     volumes(sizes: Map<string, number>, estimated: Set<string>): void;
     /** How many bytes of a volume are done by now. */
     moved(volume: string, bytes: number): void;
     /** Appwrite's state changed. */
     appwrite(state: AppwriteState): void;
-    /** Something to know that doesn't stop anything. */
+    /** A problem that doesn't stop the job. */
     warn(message: string): void;
 }
 

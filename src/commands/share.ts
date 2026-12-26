@@ -11,7 +11,7 @@ export interface ShareCommand {
     expires?: string;
 }
 
-/** `abr share`: needs no Docker & no lock, as backups & restores never change finished backups. */
+/** `abr share`: needs no Docker and no lock, as backups and restores never change finished backups. */
 export async function share(
     { file, expires = '15m' }: ShareCommand,
     { ui, interrupt }: Context,

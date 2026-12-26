@@ -138,7 +138,7 @@ describe('what cron reads', () => {
         expect(text).toEndWith('\n');
     });
 
-    test('has the type & no passphrase if it isn’t encrypted', () => {
+    test('has the type and no passphrase if it isn’t encrypted', () => {
         const plan = {
             ...suggested,
             type: 'semi-hot' as const,
@@ -158,7 +158,7 @@ describe('what cron reads', () => {
         expect(parseCron('')).toBeNull();
     });
 
-    test('runs in a shell with the exact folder & passphrase', async () => {
+    test('runs in a shell with the exact folder and passphrase', async () => {
         const odd = `${folder}/it's 100% "odd" $HOME`;
         fs.mkdirSync(odd);
         const program = `${odd}/abr`;

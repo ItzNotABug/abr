@@ -25,7 +25,7 @@ export interface ScheduleCommand extends Partial<DailyBackup> {
     off?: boolean;
 }
 
-/** `abr schedule`: a backup every day, or not anymore. Cron runs it, so nothing of ABR stays in the background. */
+/** `abr schedule`: turns the daily backup on or off. Cron runs it. */
 export async function schedule(
     options: ScheduleCommand,
     context: Context,
@@ -60,7 +60,7 @@ export async function schedule(
         encrypt: options.encrypt ?? before.encrypt,
         keep: options.keep ?? before.keep,
     };
-    // with a time, the command line says enough.
+    // with a time, it's set up without questions.
     const plan = options.daily
         ? wanted
         : await whileMeasuring(overview, context.interrupt.signal, () =>
@@ -93,7 +93,6 @@ export async function schedule(
     };
 }
 
-/** What a person has to know before the saved passphrase is deleted. */
 function passphraseNote(): string[] {
     return fs.existsSync(passphraseFile)
         ? [
@@ -124,7 +123,7 @@ function requireRoot(program: string): void {
     }
 }
 
-/** Its folder says nothing, other packages create that too. This file is there while it runs. */
+/** `/etc/cron.d` can exist without cron, but `crond.pid` only while it runs. */
 function requireCron(): void {
     try {
         process.kill(Number(fs.readFileSync('/var/run/crond.pid', 'utf8')), 0);

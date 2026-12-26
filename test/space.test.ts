@@ -9,7 +9,7 @@ const database = (id: string) =>
     }) as InstalledDatabase;
 const databases = [database('mariadb'), database('clickhouse')];
 
-/** 40 of MariaDB, 50 of ClickHouse & 10 of files. */
+/** 40 of MariaDB, 50 of ClickHouse and 10 of files. */
 const measure = (
     docker: number,
     folder = docker,
@@ -30,7 +30,7 @@ test('there’s room', () => {
 });
 
 test('the hot backup needs room for a copy of the database first', () => {
-    // 40 for the copy & half of it in the backup, 50 of ClickHouse, 10 of files.
+    // 40 for the copy and half of it in the backup, 50 of ClickHouse, 10 of files.
     expect(checkSpace(measure(133), databases, 'hot')).toBeNull();
     expect(checkSpace(measure(131), databases, 'hot')?.free).toBe(131);
     expect(checkSpace(measure(111), databases, 'cold')).toBeNull();

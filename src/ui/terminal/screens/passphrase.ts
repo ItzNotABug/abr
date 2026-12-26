@@ -26,7 +26,7 @@ const texts = {
 /**
  * Asks for a passphrase, for a new backup twice: a typo would make it useless.
  *
- * @param behind the question before, which stays on the left.
+ * @param behind the previous question, which stays on the left.
  */
 export function passphraseScreen(
     purpose: PassphrasePurpose,

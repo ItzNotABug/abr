@@ -3,13 +3,13 @@ import type { BackupFile } from '../archive/backups';
 import { quote } from '../shell';
 import type { Report } from '../ui/ui';
 
-/** Addresses that only work inside of a network, often the server's own idea of itself behind a firewall. */
+/** Addresses that only work inside of a network. A server behind NAT knows itself by one of these. */
 const privateAddress =
     /^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|f[cd]|fe80|::1)/i;
 
-/** How to get a backup onto one's own computer, if ABR runs over SSH & knows the way there. */
+/** The command that copies a backup to the user's computer. Only over SSH, which tells the server's address. */
 export function copyCommand({ path }: BackupFile): Report['command'] {
-    // the client's address & port, then the server's.
+    // the client's address and port, then the server's.
     const [, , host, port] = process.env.SSH_CONNECTION?.split(' ') ?? [];
     if (!host || privateAddress.test(host)) return undefined;
     const user = os.userInfo().username;

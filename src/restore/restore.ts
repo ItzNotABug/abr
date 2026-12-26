@@ -24,7 +24,7 @@ import {
 } from './folder';
 import { findRemoval, type Removal } from './removal';
 
-/** A checked backup & what it replaces. Nothing is changed yet. */
+/** A checked backup and what it replaces. Nothing is changed yet. */
 export interface RestorePlan {
     file: BackupFile;
     contents: BackupContents;
@@ -73,7 +73,7 @@ export async function checkBackup(
 }
 
 /**
- * Finds what a checked backup would replace, & prepares its `appwrite` folder. Fails if it can't be restored, before
+ * Finds what a checked backup would replace, and prepares its `appwrite` folder. Fails if it can't be restored, before
  * anything changes.
  */
 export async function planRestore(
@@ -106,7 +106,7 @@ export async function planRestore(
 }
 
 /**
- * Looks again right before the deletion. Appwrite ran on while the question was open & images were downloaded, so a
+ * Looks again right before the deletion. Appwrite ran on while the question was open and images were downloaded, so a
  * build may use a volume by now, or the disk is fuller.
  */
 async function checkAgain({
@@ -114,13 +114,13 @@ async function checkAgain({
     contents,
     current,
 }: RestorePlan): Promise<Removal> {
-    // without the volumes: counting them again takes long & changes little.
+    // without the volumes: counting them again takes long and changes little.
     const { docker: disk } = await measure([], backupsDir());
     requireSpace(file, contents, disk, current);
     return findRemoval(contents, await readCurrent());
 }
 
-/** Replaces the current install with the backup & starts it. Only after a person agreed to the plan. */
+/** Replaces the current install with the backup and starts it. Only after the user agreed to the plan. */
 export async function restoreBackup(
     plan: RestorePlan,
     { passphrase, interrupt, progress }: RestoreOptions,
@@ -154,7 +154,7 @@ export async function restoreBackup(
 
     try {
         if (folder.images.length) {
-            // Appwrite still runs. An image that can't be downloaded must not be found out after it's gone.
+            // while Appwrite still runs: if an image can't be downloaded, nothing is lost.
             progress.next();
             await downloadImages(folder.images, interrupt.signal);
         }
@@ -256,7 +256,7 @@ async function removeInstall({ containers, volumes }: Removal): Promise<void> {
     }
 }
 
-/** With Compose's own labels, it warns about volumes that it didn't create. */
+/** Creates them with Compose's labels, as it warns about volumes without them. */
 async function createVolumes(volumes: Iterable<string>): Promise<void> {
     for (const volume of volumes) {
         await docker([

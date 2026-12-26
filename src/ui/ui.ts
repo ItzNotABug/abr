@@ -9,7 +9,7 @@ import type { RestorePlan } from '../restore/restore';
 import type { Download } from '../share/server';
 import type { Share } from '../share/share';
 
-/** What a person can do, as on the command line. */
+/** The commands to choose from, named as on the command line. */
 export type CommandName = 'backup' | 'schedule' | 'restore' | 'share';
 
 /** For one new backup, for every scheduled one, or to open one. */
@@ -24,25 +24,25 @@ export interface BackupChoice {
 /** How something ended well. */
 export interface Report {
     title: string;
-    /** Whether it isn't what the person wanted after all, for the exit code. */
+    /** Whether it didn't fully work, for the exit code. */
     failed?: boolean;
     facts: [label: string, value: string][];
     /** What to know or do now. */
     notes: string[];
-    /** A command to go on with, & what it's for. */
+    /** A command to go on with, and what it's for. */
     command?: { purpose: string; line: string };
     /** The backup that was made. */
     saved?: BackupFile;
 }
 
 /**
- * What a person sees & answers. The commands & the engine only know this,
- * so the same code runs on a full screen, as plain text in cron, & in tests.
+ * What the user sees and answers. Commands, backups and restores only know this,
+ * so the same code runs on a full screen, as plain text in cron, and in tests.
  *
- * Questions fail with `Cancelled` if the person goes back, & with `UsageError` if nobody can answer.
+ * Questions fail with `Cancelled` if the user goes back, and with `UsageError` without a terminal.
  */
 export interface Ui extends Progress {
-    /** Whether a person can answer. */
+    /** Whether it can ask questions. */
     readonly canAsk: boolean;
     /** Changes of the overview show up while the question is open. */
     chooseCommand(overview: Overview): Promise<CommandName>;
@@ -93,7 +93,6 @@ export interface Ui extends Progress {
 
     /** @param next what comes after it, if ABR doesn't end. */
     showReport(report: Report, next?: string): Promise<void>;
-    /** @returns whether to do it again. */
     showError(error: unknown, next?: string): Promise<void>;
     /** Gives the terminal back. Must work at any moment, also twice. */
     close(): void;

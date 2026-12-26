@@ -13,7 +13,7 @@ import type {
     Ui,
 } from './ui';
 
-/** Lines of text for scripts, cron & pipes. Nobody can answer, so every question names the option that does. */
+/** Lines of text for scripts, cron and pipes. Without a terminal it can't ask, so every question fails and names the option for it. */
 export class PlainUi implements Ui {
     readonly canAsk = false;
     #command: CommandName | null = null;
@@ -23,7 +23,7 @@ export class PlainUi implements Ui {
     #percent = 0;
     #total = 0;
     readonly #moved = new Map<string, number>();
-    /** Then the bytes of the whole job aren't known. */
+    /** Whether the bytes of the whole job are only a guess. */
     #hasEstimates = false;
 
     async chooseCommand(): Promise<never> {
@@ -87,7 +87,7 @@ export class PlainUi implements Ui {
 
     begin(command: CommandName): void {
         this.#finishStep();
-        // a restore begins twice: with the check, & after the question.
+        // a restore begins twice: with the check, and after the question.
         if (command === this.#command) return;
         this.#command = command;
         print(command.charAt(0).toUpperCase() + command.slice(1));
@@ -117,10 +117,10 @@ export class PlainUi implements Ui {
         this.amount(Math.sumPrecise(this.#moved.values()), this.#total);
     }
 
-    // the steps say it already.
+    // `next()` already prints each step.
     appwrite(): void {}
 
-    /** A line every tenth is enough for a log. */
+    /** Prints a line every 10%. */
     amount(done: number, total: number): void {
         const percent = Math.floor((done / total) * 10) * 10;
         if (percent <= this.#percent || percent >= 100) return;
@@ -168,7 +168,7 @@ export class PlainUi implements Ui {
 
     close(): void {}
 
-    /** Says how long the last step took, if that's worth a line. */
+    /** Prints how long the last step took, unless it was quick. */
     #finishStep(): void {
         const took = Date.now() - this.#startedAt;
         if (this.#startedAt && took >= 1000) {

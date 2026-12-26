@@ -3,7 +3,7 @@ import { AbrError } from '../errors';
 
 /**
  * Held as a listening socket on this port: the kernel frees it when ABR ends, however it ends.
- * Below the ephemeral ranges, so random published & outgoing ports never take it.
+ * Below the ephemeral ranges, so random published and outgoing ports never take it.
  */
 const port = 31991;
 
@@ -36,7 +36,7 @@ export function acquireLock(): Promise<void> {
     });
 }
 
-/** The work is done, a person may look at its result for hours. */
+/** Lets the next backup or restore start. Called before the result is shown, as that may stay open. */
 export function releaseLock(): void {
     held?.close();
     held = null;

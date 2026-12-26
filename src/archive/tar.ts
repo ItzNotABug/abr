@@ -2,6 +2,6 @@
 export const gpg =
     'gpg --batch --quiet --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3';
 
-/** tar reads & writes records of 10 KiB, & reports its progress every `checkpoint` of them. */
+/** tar reads and writes records of 10 KiB, and reports its progress every `checkpoint` of them. */
 export const record = 10 * 1024;
 export const checkpoint = 1000;

@@ -17,7 +17,7 @@ import { readCurrent, type Current } from '../src/restore/current';
 import { checkFolder, swapFolders } from '../src/restore/folder';
 import { findRemoval } from '../src/restore/removal';
 
-/** Answers like Docker on a server with the containers, volumes & Compose config in the files next to it. */
+/** Answers like Docker on a server with the containers, volumes and Compose config in the files next to it. */
 const fakeDocker = `#!/bin/sh
 here=$(dirname "$0")
 case "$*" in
@@ -217,7 +217,7 @@ describe('what a restore removes', () => {
         ],
     };
 
-    test('only Appwrite’s volumes, & no builds if an old backup has none', () => {
+    test('only Appwrite’s volumes, and no builds if an old backup has none', () => {
         install('here', ['extra.yml']);
         const old = contents(['appwrite_appwrite-mariadb']);
         const removal = findRemoval(old, current);
@@ -265,7 +265,7 @@ describe('the folder from a backup', () => {
         return dir;
     }
 
-    test('names all that’s missing, & takes what’s mounted from the current one', async () => {
+    test('names all that’s missing, and takes what’s mounted from the current one', async () => {
         const current = install('here', ['data/file', 'certs/file']);
         const dir = install('staged');
         const withMounts = (...sources: string[]) =>

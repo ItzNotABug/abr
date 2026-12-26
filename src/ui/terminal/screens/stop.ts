@@ -36,7 +36,7 @@ export function stopScreen(
                 width,
                 height,
             };
-            // a column of air, so that it stands out from the map.
+            // an empty column on both sides, so that it stands out from the map.
             canvas.fill({ ...rect, x: rect.x - 1, width: width + 2 }, 'base');
             drawOptions(
                 canvas,

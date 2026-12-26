@@ -12,7 +12,8 @@ import {
 
 /**
  * Frozen in place: ClickHouse hard-links the current data of each table into its `shadow` folder.
- * That's instant & takes no disk, & later merges can't touch it. Copying the live volume fails, as merges delete files meanwhile.
+ * That's instant, takes no disk, and later merges can't touch it. Copying the live volume would fail, as merges delete
+ * files meanwhile.
  *
  * Freezing leaves out the table definitions, a few small files that are copied next to the links.
  */
@@ -22,7 +23,7 @@ export class ClickHouse extends DatabaseEngine {
     readonly volume = volumeName('appwrite-clickhouse');
     readonly dataDir = '/var/lib/clickhouse';
     readonly method = 'snapshot';
-    // usage, logs & analytics.
+    // usage, logs and analytics.
     override readonly holdsProjects = false;
 
     /** The data of its logs about itself, often a fifth of the volume. Their empty tables stay. */
@@ -41,7 +42,7 @@ export class ClickHouse extends DatabaseEngine {
     }
 
     override async target({ id }: Temporary): Promise<Target> {
-        // only letters, digits & underscores: ClickHouse escapes anything else in the folder's name.
+        // only letters, digits and underscores: ClickHouse escapes anything else in the folder's name.
         return { volume: this.volume, folder: `shadow/abr_${id}` };
     }
 
@@ -59,7 +60,8 @@ export class ClickHouse extends DatabaseEngine {
         ];
 
         temporary.undoWith(
-            // Ctrl+C ends `docker exec`, but not the script, its client or the table that's being frozen. They would put files back.
+            // Ctrl+C ends `docker exec`, but not the script, its client or the table that's being frozen, which would
+            // all put files back.
             inContainer(`if [ -f /tmp/${name}.pid ]; then
   kill -TERM "-$(cat /tmp/${name}.pid)" 2>/dev/null || true
   clickhouse-client --query "KILL QUERY WHERE query LIKE '%FREEZE%${name}%' SYNC" > /dev/null || true
@@ -76,14 +78,14 @@ rm -rf ${folder} /tmp/${name}.*`),
 done`,
                     script: `# left by killed runs, they keep deleted data on the disk.
 rm -rf shadow/abr*
-# the client takes the user & password from the container's variables.
+# the client takes the user and password from the container's variables.
 clickhouse-client --format TSVRaw --query "
   SELECT 'ALTER TABLE \\\`' || database || '\\\`.\\\`' || name || '\\\` FREEZE WITH NAME ''${name}'';'
   FROM system.tables WHERE engine LIKE '%MergeTree' AND NOT (${isLog})" > /tmp/${name}.sql
 # prints a line per frozen part.
 clickhouse-client --multiquery --queries-file /tmp/${name}.sql > /tmp/${name}.log
 mkdir -p ${folder}
-# definitions, users & settings.
+# definitions, users and settings.
 for entry in *; do
   case "$entry" in
     store|shadow|tmp|cores|status|preprocessed_configs|metadata_dropped) ;;

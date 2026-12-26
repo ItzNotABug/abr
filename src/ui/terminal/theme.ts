@@ -1,24 +1,24 @@
 import { RGBA } from '@opentui/core';
 
 /**
- * Every colour has a single job: pink for where a person is & what's moving, amber for what needs attention, green for
- * what runs or is done, violet, blue & teal only for what kind of data a volume holds.
+ * Every colour has a single job: pink for the selection and what's moving, amber for what needs attention, green for
+ * what runs or is done, violet, blue and teal only for what kind of data a volume holds.
  *
- * Each has a value for dark & light terminals, then the same for those with 256 colours, as is usual over SSH.
- * The nearest ones would turn the pink into a red & dark areas into greys.
+ * Each has a value for dark and light terminals, then the same for those with 256 colours, as is usual over SSH.
+ * The nearest ones would turn the pink into a red and dark areas into greys.
  */
 const palette = {
     base: ['#111013', '#FDFDFC', 233, 231],
-    // The strip on top, keys & the empty part of bars.
+    // The strip on top, keys and the empty part of bars.
     raised: ['#25222A', '#EFEDF1', 236, 255],
     selected: ['#4A1A2B', '#FDE3EA', 236, 224],
     line: ['#4A4553', '#CFCAD6', 240, 251],
     text: ['#EEEBF1', '#26262B', 255, 235],
     // Values in a list.
     soft: ['#C9C4D0', '#4A4652', 251, 239],
-    // Labels, times & hints. The darkest that’s still text.
+    // Labels, times and hints. The darkest that’s still text.
     muted: ['#958EA0', '#6B6577', 247, 242],
-    // As text, & below as an area. The same for the others.
+    // As text, and below as an area. The same for the others.
     accent: ['#FD366E', '#D11A50', 197, 161],
     accentArea: ['#FD366E', '#FD366E', 197, 197],
     good: ['#41C492', '#0F7A55', 78, 29],

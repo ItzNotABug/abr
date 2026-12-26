@@ -12,7 +12,7 @@ import type { BackupContents } from '../archive/reader';
 import { AbrError } from '../errors';
 import type { Current } from './current';
 
-/** What a restore replaces. Nothing is removed before a person agreed to exactly this. */
+/** What a restore replaces. Nothing is removed before the user agreed to exactly this. */
 export interface Removal {
     containers: string[];
     volumes: string[];
@@ -22,7 +22,7 @@ export interface Removal {
     folder: boolean;
     /** Files of the current folder that the backup doesn't have, so they're kept. */
     filesNotInBackup: string[];
-    /** `true` if the backup has no compiled functions & sites, so the ones here stay. */
+    /** `true` if the backup has no compiled functions and sites, so the ones here stay. */
     keepsBuilds: boolean;
 }
 
@@ -38,7 +38,7 @@ export function findRemoval(
             // the cache goes, its previews are of files that go away.
             (composeKey(name) in skippedVolumes && name !== cacheVolume));
     const removed = volumes
-        // not every volume that looks like Appwrite's, one may be a copy someone made by hand.
+        // a volume that only looks like Appwrite's may be a copy that someone made by hand.
         .filter(
             ({ name, isOwn }) =>
                 isOwn ||

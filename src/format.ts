@@ -1,10 +1,10 @@
-/** How sizes & times are written, on every screen the same. */
+/** Sizes and times as text, the same on every screen. */
 
 export function formatSize(bytes: number): string {
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
     let size = bytes;
     let unit = 0;
-    // `1.0 GB` & not `1017 MB`, four digits are hard to compare.
+    // `1.0 GB` and not `1017 MB`, four digits are hard to compare.
     while (size >= 999.5 && unit < units.length - 1) {
         size /= 1024;
         unit++;
@@ -89,7 +89,7 @@ export function until(date: Date): string {
 /** The server's, e.g. `Europe/Berlin`. */
 export const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
 
-/** How much time lies between a backup & now, e.g. `1 day 9 hours`. */
+/** How much time lies between a backup and now, e.g. `1 day 9 hours`. */
 export function timeSince(date: Date): string {
     const passed = Math.max(minute, Date.now() - date.getTime());
     const hours = passed % day;
@@ -98,7 +98,7 @@ export function timeSince(date: Date): string {
     return inWords(passed) + (isExact ? ` ${inWords(hours)}` : '');
 }
 
-/** Estimates the time left from the time so far, empty until that means something. */
+/** The time left, going by the time so far. Empty in the first seconds, when it would only be a guess. */
 export function timeLeft(elapsed: number, share: number): string {
     if (elapsed < 5000 || share < 0.03 || share >= 1) return '';
     const seconds = (elapsed / share - elapsed) / 1000;

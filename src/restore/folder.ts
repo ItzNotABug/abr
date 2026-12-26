@@ -29,23 +29,23 @@ function newDir(): string {
     return path.join(process.cwd(), '.abr-restore');
 }
 
-/** Compose names a project by its folder. Here that's the wrong one, unless the backup sets a name itself. */
+/** What Compose calls the unpacked folder's project, going by the folder. Only if its files don't set a name. */
 const newDirProject = 'abr-restore';
 
-/** A backup's `appwrite` folder, unpacked & checked, but not in use yet. */
+/** A backup's `appwrite` folder, unpacked and checked, but not in use yet. */
 export interface NewFolder {
     /** The databases that get their data from a dump. */
     databases: InstalledDatabase[];
     /** Images to download first. */
     images: string[];
-    /** What services mount & the backup doesn't have. It moves over from the current folder. */
+    /** What services mount and the backup doesn't have. It moves over from the current folder. */
     moved: string[];
     /** The folder that the Compose files named instead of this one, `null` if they fit. */
     formerDir: string | null;
 }
 
 /**
- * Unpacks the backup's `appwrite` folder next to the current one, & fails if Appwrite couldn't start with it.
+ * Unpacks the backup's `appwrite` folder next to the current one, and fails if Appwrite couldn't start with it.
  * Nothing that's in use changes.
  *
  * @param kept files of the current folder that the backup doesn't have, they're copied.
@@ -97,7 +97,7 @@ export async function checkFolder(
         if (!build) {
             if (image) images.add(image);
         } else if (
-            // a folder, it can be a web address too.
+            // only a folder has to be there, it can be a web address too.
             build.context?.startsWith('/') &&
             !(await hasImage(image ?? `${project}-${name}`))
         ) {
@@ -111,7 +111,7 @@ export async function checkFolder(
         // Compose resolved the paths, those with the folder's full name still mean the current one.
         const name = insideOf(dir, source) ?? insideOf(appwriteDir(), source);
         const target = name === null ? source : path.join(dir, name);
-        // of a folder in this one, a backup has at most some files. All of it is only in the current one.
+        // a backup never has a whole folder, so a mounted one has to come from the current install.
         if (fs.existsSync(target) && !(name && isFolder(target))) continue;
         if (name && fs.existsSync(path.join(appwriteDir(), name))) {
             moved.add(name);
@@ -173,7 +173,7 @@ function findDatabases(
     { dumps, volumes }: BackupContents,
 ): InstalledDatabase[] {
     const { databases } = describeInstall(config, dir);
-    // ABR 0.0.2 only knew MariaDB. With another database, it saved an empty volume & said nothing.
+    // ABR 0.0.2 only knew MariaDB. With another database, it saved an empty volume and said nothing.
     const main = databases.filter(({ isMain }) => isMain);
     if (!main.some(({ engine }) => volumes.has(engine.volume))) {
         throw new AbrError(
@@ -221,7 +221,7 @@ function incomplete(missing: string[]): AbrError {
  */
 export async function swapFolders(moved: string[]): Promise<string | null> {
     const time = new Date().toISOString().slice(0, 19).replaceAll(':', '-');
-    // what a restore that failed left here isn't what a person looks for later.
+    // so that nobody takes the leftovers of a failed restore for the old install.
     const name = isUnfinished() ? 'unfinished' : 'old';
     const oldDir = path.join(process.cwd(), `appwrite-${name}-${time}`);
     const hasOld = fs.existsSync(appwriteDir());
@@ -236,7 +236,7 @@ export async function swapFolders(moved: string[]): Promise<string | null> {
         if (hasOld) await move(appwriteDir(), oldDir);
         for (const name of moved) {
             const target = path.join(newDir(), name);
-            // a backup has single files of a mounted folder at most.
+            // the backup may have some of the folder's files, but not all.
             fs.rmSync(target, { recursive: true, force: true });
             await move(path.join(oldDir, name), target);
         }
@@ -252,7 +252,7 @@ export async function swapFolders(moved: string[]): Promise<string | null> {
     return hasOld ? path.basename(oldDir) : null;
 }
 
-/** Appwrite is complete again. */
+/** Removes the mark of an unfinished restore, once all data is back. */
 export function finishFolder(): void {
     fs.rmSync(path.join(appwriteDir(), unfinishedMark), { force: true });
 }

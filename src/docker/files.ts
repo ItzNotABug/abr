@@ -5,7 +5,7 @@ import { helperImage } from './helper';
 import { Temporary } from './temporary';
 
 /**
- * The user & group files in the `backups` & `appwrite` folders should belong to, for `chown` in a container.
+ * The user and group files in the `backups` and `appwrite` folders should belong to, for `chown` in a container.
  * Empty where container users aren't the server's, as in rootless Docker.
  */
 export async function hostOwner(): Promise<string> {

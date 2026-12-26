@@ -25,7 +25,7 @@ export interface BackupFile {
     details: BackupDetails | null;
 }
 
-/** Backups of ABR before 0.2 only have `.env` & `docker-compose.yml` of the `appwrite` folder. */
+/** Backups of ABR before 0.2 only have `.env` and `docker-compose.yml` of the `appwrite` folder. */
 export function lacksFiles({ name }: BackupFile): boolean {
     return name.includes('.tar.gz');
 }
@@ -66,12 +66,12 @@ export function describeBackup(file: string): BackupFile {
     };
 }
 
-/** How ABR names a backup. Who renames one wants to keep it. */
+/** How ABR names a backup. Renamed ones aren't deleted by a schedule. */
 const ownName = /^backup-[\dT-]+\.tar\.zst(\.gpg)?$/;
 
 /**
  * Deletes the oldest scheduled backups, so that `keep` are left with the one that was just made.
- * Never one that a person made or renamed, or that has no readable details.
+ * Never one that the user made or renamed, or that has no readable details.
  */
 export function deleteOldScheduled(keep: number, made: BackupFile): string[] {
     const old = listBackups()
@@ -127,7 +127,7 @@ export function startsEncrypted(file: string): boolean {
     } finally {
         fs.closeSync(fd);
     }
-    // a session key packet for passphrases, in the old or new format. Not one for private keys, restores have none.
+    // the tags of a packet for a passphrase, in GPG's old and new format. Files for a private key start with others.
     return [0x8c, 0x8d, 0x8e, 0x8f, 0xc3].includes(header[0] ?? 0);
 }
 

@@ -18,17 +18,17 @@ const failures = {
     share: 'Sharing failed',
 };
 
-/** What a last screen needs besides what happened. */
+/** What both last screens need. */
 interface Ending {
     /** Newest first, from before the command. */
     backups: BackupFile[];
     onClose: () => void;
 }
 
-/** The map only says "all of it" here, so it stays small. */
+/** Every volume is done here, so the map stays small. */
 const mapRows = 8;
 
-/** How a command ended well, with the finished map & the new backup next to the older ones. */
+/** How a command ended well, with the finished map and the new backup next to the older ones. */
 export function reportScreen(
     { title, facts, notes, command, saved, failed }: Report,
     job: Job,
@@ -111,7 +111,7 @@ function drawFinishedMap(
     return rect.y + height;
 }
 
-/** What went wrong & what to do. Whether Appwrite still runs is in the strip. */
+/** What went wrong and what to do. Whether Appwrite still runs is in the strip. */
 export function errorScreen(
     error: unknown,
     job: Job | null,
@@ -143,7 +143,6 @@ export function errorScreen(
                 width: Math.min(body.width - 2, 100),
             };
             if (job?.command === 'backup') {
-                // the question in this moment is whether there's one at all.
                 y = canvas.paragraph(
                     { ...inside, y },
                     `There’s no new backup. ${last ? `The last one is from ${ago(last)}.` : 'There’s none from before either.'}`,

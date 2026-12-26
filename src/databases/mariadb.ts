@@ -7,7 +7,7 @@ import {
     type LiveDatabase,
 } from './engine';
 
-/** Files next to the data that its image needs, for its healthcheck & upgrades. */
+/** Files next to the data that its image needs, for its healthcheck and upgrades. */
 const extraFiles =
     '.my-healthcheck.cnf mysql_upgrade_info mariadb_upgrade_info multi-master.info';
 
@@ -32,7 +32,7 @@ export class MariaDB extends DatabaseEngine {
         if (!password) {
             throw new AbrError('its container has no root password.');
         }
-        // each table's definition & data. Those of a change that's under way don't count.
+        // each table's definition and data. Those of a change that's under way don't count.
         const tables =
             "find . \\( -name '*.frm' -o -name '*.ibd' \\) ! -name '#sql*'";
         return this.copyWithTools(live, options, {
@@ -47,7 +47,7 @@ copy() {
   mariadb-backup --backup --parallel=$threads --log-copy-interval=100 --target-dir=/snapshot --host=127.0.0.1 --port=3306 --user=root > /tmp/log 2>&1
 }
 fail() { tail -n 20 /tmp/log >&2; exit 1; }
-# fails if the server writes more in a moment than its log holds, so all of it again.
+# tried three times: it fails if the server writes faster than its log is read.
 copy || copy || copy || fail
 # applies what was written meanwhile. A copy that can't be repaired like this fails now, not in a restore.
 mariadb-backup --prepare --target-dir=/snapshot > /tmp/log 2>&1 || fail

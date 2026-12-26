@@ -16,7 +16,7 @@ export interface Tunnel {
     url: string;
     /** Resolves once cloudflared is gone. */
     ended: Promise<void>;
-    /** Refuses new requests, & ends once the running ones are done. */
+    /** Refuses new requests, and ends once the running ones are done. */
     finish: () => void;
 }
 
@@ -86,7 +86,7 @@ export async function openTunnel(
         ],
         {
             stdio: ['ignore', 'ignore', 'pipe'],
-            // it talks to the internet & doesn't need the passphrase.
+            // it talks to the internet and doesn't need the passphrase.
             env: { ...process.env, ABR_GPG_PASSPHRASE: undefined },
             signal,
             killSignal: 'SIGKILL',
@@ -111,7 +111,7 @@ async function connectedUrl(
     const timer = setTimeout(() => child.kill('SIGKILL'), startLimit);
     const url = await new Promise<string | undefined>((resolve) => {
         child.stderr?.setEncoding('utf8').on('data', (text: string) => {
-            // cloudflared logs on, but nobody needs that.
+            // cloudflared goes on logging, which isn't needed anymore.
             if (log.includes('Registered tunnel connection')) return;
             log += text;
             const url = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(log);

@@ -70,7 +70,7 @@ export function startScreen(
             const { history, facts } = {
                 small: { history: 0, facts: 7 },
                 medium: { history: 3, facts: 7 },
-                large: { history: sizeRows + 2, facts: 9 },
+                large: { history: sizeRows + 2, facts: 8 },
             }[size];
             const content =
                 Math.max(history + overview.backups.length, facts) + 3;
@@ -344,7 +344,6 @@ const drawPreview: Record<CommandName, Preview> = {
         if (!install) return;
         const { volumes, databases } = install;
         const isSmall = canvas.size === 'small';
-        const isLarge = canvas.size === 'large';
         const bytes = measure && Math.sumPrecise(measure.sizes.values());
         drawVolumes(
             canvas,
@@ -390,20 +389,6 @@ const drawPreview: Record<CommandName, Preview> = {
                           value: 'caches and ClickHouse’s own logs',
                       },
                   ]),
-            ...(isLarge
-                ? [
-                      {
-                          label: 'Steps',
-                          value: [
-                              ...databases.map(
-                                  ({ engine }) =>
-                                      `${engine.method} ${engine.name}`,
-                              ),
-                              'write the file',
-                          ].join(', '),
-                      },
-                  ]
-                : []),
         ];
         const row = drawFacts(canvas, inner, facts);
         if (!measure) return;

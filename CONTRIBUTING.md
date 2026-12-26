@@ -42,7 +42,7 @@ src/
                  terminal/screens has one file per screen, terminal/parts what they share
   commands/      One file per command: asks what's open, then calls the folders above
 
-test/            One file per topic, screens.test.ts draws every screen
+test/            One file per topic, screens.test.ts draws the screens
 scripts/         The build, and the script that starts the right program
 ```
 

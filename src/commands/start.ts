@@ -1,3 +1,4 @@
+import { listBackups } from '../archive/backups';
 import { requireDocker } from '../docker/docker';
 import { releaseLock } from '../docker/lock';
 import { Cancelled } from '../errors';
@@ -29,6 +30,8 @@ export async function start(context: Context): Promise<Report> {
             if (!(error instanceof Cancelled)) throw error;
             // a scheduled backup may be due while this screen stays open.
             releaseLock();
+            // a restore may have backed this server up first.
+            overview.backups = listBackups();
         }
     }
 }

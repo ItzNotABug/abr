@@ -7,10 +7,6 @@ import { engines } from '../src/databases';
 import { AbrError } from '../src/errors';
 import { Interrupt } from '../src/interrupt';
 import type { RestorePlan } from '../src/restore/restore';
-import {
-    confirmationWord,
-    isConfirmed,
-} from '../src/ui/terminal/screens/confirm';
 import { TerminalUi } from '../src/ui/terminal/terminal';
 import { serverName, Window } from '../src/ui/terminal/window';
 import type { Overview } from '../src/ui/ui';
@@ -313,17 +309,6 @@ function findBrokenFrames(frame: string): string[] {
     return broken;
 }
 
-test('a restore needs the server’s name, or a word if that says nothing', async () => {
-    expect(confirmationWord('')).toBe('delete');
-    expect(confirmationWord('localhost')).toBe('delete');
-    expect(confirmationWord('a'.repeat(41))).toBe('delete');
-    expect(confirmationWord('ubuntu-s-2vcpu-4gb-fra1-01')).toBe(
-        'ubuntu-s-2vcpu-4gb-fra1-01',
-    );
-    expect(isConfirmed('', 'delete')).toBe(false);
-    expect(isConfirmed(' Delete ', 'delete')).toBe(true);
-});
-
 test('Enter alone never deletes', async () => {
     const { ui, keys, frame } = await openUi(80, 24);
     let answer: string | null = null;
@@ -340,7 +325,7 @@ test('Enter alone never deletes', async () => {
     expect(answer).toBeNull();
 
     keys.pressKey('u', { ctrl: true });
-    await keys.typeText(confirmationWord(serverName));
+    await keys.typeText(serverName);
     keys.pressEnter();
     await frame();
     expect(answer).toBe('restore' as never);

@@ -29,16 +29,6 @@ interface AnswerOption {
 /** Wider tables are hard to read across. */
 const tableWidth = 76;
 
-/** The word to type before anything is deleted: the server's name, if that says anything & isn't too long to type. */
-export function confirmationWord(name: string): string {
-    const isName = name && name !== 'localhost' && length(name) <= 40;
-    return isName ? name : 'delete';
-}
-
-export function isConfirmed(typed: string, word: string): boolean {
-    return typed.trim().toLowerCase() === word.toLowerCase();
-}
-
 /**
  * The last look before a restore deletes what's here. Pressing Enter twice by habit must not get past it.
  *
@@ -66,7 +56,6 @@ export function confirmScreen(
         detail: deletes ? '' : 'Nothing here is in its way.',
     };
     const choice = new Choice<AnswerOption>(deletes ? [safe, go] : [go, safe]);
-    const word = confirmationWord(serverName);
     let typed = '';
     let problem = '';
     const isTyping = () => deletes && choice.selected === go;
@@ -95,7 +84,7 @@ export function confirmScreen(
             const y = Math.min(end + gap, body.y + room.height);
             if (deletes) {
                 const field = isTyping() ? { typed, problem } : null;
-                drawDelete(canvas, { ...body, y }, choice, safe, word, field);
+                drawDelete(canvas, { ...body, y }, choice, safe, field);
             } else {
                 choice.items.forEach((option, i) =>
                     drawAnswer(
@@ -127,7 +116,9 @@ export function confirmScreen(
             if (name === 'backspace') typed = [...typed].slice(0, -1).join('');
             if (ctrl && name === 'u') typed = '';
             if (name !== 'return') return;
-            if (!isTyping() || isConfirmed(typed, word)) {
+            const isRight =
+                typed.trim().toLowerCase() === serverName.toLowerCase();
+            if (!isTyping() || isRight) {
                 return onAnswer(choice.selected.answer);
             }
             problem = typed ? 'That’s not it' : 'Type it first';
@@ -358,7 +349,6 @@ function drawDelete(
     { x, y, width }: Rect,
     choice: Choice<AnswerOption>,
     safe: AnswerOption,
-    word: string,
     field: { typed: string; problem: string } | null,
 ): void {
     drawAnswer(canvas, { x, y, width }, safe, choice.selected === safe);
@@ -374,11 +364,10 @@ function drawDelete(
         color: isSelected ? 'warn' : 'line',
         titleColor: isSelected ? 'warn' : 'soft',
     });
-    const label = word === serverName ? 'this server’s name' : 'this word';
     const value = x + 30;
     const color: Color = isSelected ? 'soft' : 'muted';
-    canvas.text(x + 2, y + 2, `Type ${label}:`, { color });
-    canvas.text(value, y + 2, word, { color, bold: isSelected });
+    canvas.text(x + 2, y + 2, 'Type this server’s name:', { color });
+    canvas.text(value, y + 2, serverName, { color, bold: isSelected });
     if (!field) return;
     const on = 'raised';
     canvas.fill({ x: x + 2, y: y + 3, width: frame.width - 4, height: 1 }, on);

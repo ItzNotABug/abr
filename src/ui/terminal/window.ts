@@ -44,7 +44,7 @@ export interface Screen {
 const smallest = { width: 80, height: 24 };
 
 /** This server's name, up to the first dot. */
-export const serverName = os.hostname().split('.')[0] ?? '';
+export const serverName = os.hostname().split('.')[0] || 'localhost';
 
 /** The full screen: a strip on top, one {@link Screen} below it & the keys at the bottom. */
 export class Window {

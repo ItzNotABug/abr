@@ -57,21 +57,24 @@ export async function createBackup({
     const { signal } = interrupt;
     const { sizes } = measure;
     await requireNotPaused();
-    const running = await checkDatabases(install, sizes, type, progress);
-    const frozen = running.filter(({ engine }) => engine.method === 'snapshot');
-    const copied = running.filter(({ engine }) => engine.method !== 'snapshot');
-    const copies = new Set(copied.map(({ engine }) => engine.volume));
+    const databases = await checkDatabases(install, sizes, type, progress);
+    // frozen ones first: they're written while the others are copied.
+    databases.sort((a, b) => Number(isFrozen(b)) - Number(isFrozen(a)));
+    const copied = new Set(
+        databases
+            .filter((database) => !isFrozen(database))
+            .map(({ engine }) => engine.volume),
+    );
 
     progress.plan([
-        ...[...frozen, ...copied].map(
+        ...databases.map(
             ({ engine }) => `${verbs[engine.method]} ${engine.name}`,
         ),
         ...interruptionSteps[type.interruption].before,
-        // it starts with what's frozen, while the others are copied.
-        copied.length ? 'Write the rest' : 'Write the file',
+        copied.size ? 'Write the rest' : 'Write the file',
         ...interruptionSteps[type.interruption].after,
     ]);
-    progress.volumes(sizes, copies);
+    progress.volumes(sizes, copied);
 
     const file = newBackupPath(passphrase !== null);
     const temporary = new Temporary();
@@ -95,38 +98,23 @@ export async function createBackup({
             isRedisFine = command === 'save';
             isRedisFine = await saveRedis(command, progress, signal);
         };
-        // What goes into the file, in its order. Each source is prepared once the ones before it are read.
+        /** By volume, in the order of the file. Each is prepared while the ones before it are written. */
         const sources = new Map<string, Source>();
-
-        for (const { engine, live } of frozen) {
-            progress.next();
-            const snapshot = await engine.snapshot(live, {
-                temporary,
-                signal,
-                volume: engine.volume,
-                size: 0,
-                onProgress() {},
-            });
-            sources.set(engine.volume, snapshot);
-        }
-        for (const { engine, live } of copied) {
+        for (const { engine, live } of databases) {
             const size = sizes.get(engine.volume) ?? 0;
-            // tar's container needs the volume before anything is in it.
-            const volume = await temporary.volume(engine.id);
+            const target = await engine.target(temporary);
             const source: Source = {
-                volume,
-                folder: '',
+                ...target,
                 async prepare() {
-                    const snapshot = await engine.snapshot(live, {
+                    source.size = await engine.copy(live, {
                         temporary,
                         signal,
-                        volume,
+                        ...target,
                         size,
                         // half of it is the copy, the other half its way into the file.
                         onProgress: (share) =>
                             progress.moved(engine.volume, (share * size) / 2),
                     });
-                    source.size = snapshot.size;
                     progress.next();
                 },
             };
@@ -172,19 +160,14 @@ export async function createBackup({
             (position) => {
                 let start = 0;
                 for (const [volume, source] of sources) {
-                    if (position <= start) return;
-                    // a copy that isn't done yet, so tar isn't there.
-                    if (copies.has(volume) && !source.size) return;
+                    const isCopy = copied.has(volume);
+                    // tar isn't there before a copy is done.
+                    if (position <= start || (isCopy && !source.size)) return;
                     const size = sizes.get(volume) ?? 0;
                     const inFile = source.size ?? size;
-                    const share = Math.min(
-                        1,
-                        (position - start) / (inFile || 1),
-                    );
-                    progress.moved(
-                        volume,
-                        size * (copies.has(volume) ? (1 + share) / 2 : share),
-                    );
+                    const share = Math.min(1, (position - start) / inFile || 0);
+                    const done = isCopy ? (1 + share) / 2 : share;
+                    progress.moved(volume, done * size);
                     start += inFile;
                 }
             },
@@ -234,6 +217,9 @@ export async function createBackup({
     }
     return { file: describeBackup(file), downtime, answers: isUp };
 }
+
+const isFrozen = ({ engine }: InstalledDatabase) =>
+    engine.method === 'snapshot';
 
 const verbs = { snapshot: 'Snapshot', copy: 'Copy', dump: 'Dump' };
 

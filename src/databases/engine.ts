@@ -26,21 +26,17 @@ export interface LiveDatabase {
     env: Record<string, string>;
 }
 
-/** A consistent copy of a database, as its files or a dump. It goes into the backup in place of the live volume. */
-export interface Snapshot {
+/** Where a copy of a database goes, & from there into the backup in place of the live volume. */
+export interface Target {
     volume: string;
-    /** The folder in `volume` that holds the files, empty for all of it. */
+    /** The folder in `volume`, empty for all of it. */
     folder: string;
-    /** Its bytes, if they differ from the live volume's. */
-    size?: number;
 }
 
-export interface CopyOptions {
+export interface CopyOptions extends Target {
     /** Removes what the copy needed. */
     temporary: Temporary;
     signal: AbortSignal;
-    /** What it's copied or loaded into. */
-    volume: string;
     /** The bytes of the live volume. */
     size: number;
     /** Gets how much of the database is copied or loaded, from 0 to 1. */
@@ -101,21 +97,25 @@ export abstract class DatabaseEngine {
         };
     }
 
-    /** Whether the database really keeps its data in its volume. If not, no backup can have it. */
-    keepsDataInVolume(_live: LiveDatabase): boolean {
-        return true;
-    }
-
     /** What a backup can go without, as patterns relative to the volume. The database makes it again. */
     async disposable(_live: LiveDatabase): Promise<string[]> {
         return [];
     }
 
-    /** Takes a consistent copy while Appwrite keeps running. */
-    async snapshot(
+    /** Known before the copy is made, as tar's container has to mount it. */
+    async target(temporary: Temporary): Promise<Target> {
+        return { volume: await temporary.volume(this.id), folder: '' };
+    }
+
+    /**
+     * Takes a consistent copy while Appwrite keeps running.
+     *
+     * @returns its bytes, if they differ from the live volume's.
+     */
+    async copy(
         live: LiveDatabase,
         options: CopyOptions,
-    ): Promise<Snapshot> {
+    ): Promise<number | undefined> {
         try {
             return await this.take(live, options);
         } catch (error) {
@@ -132,7 +132,7 @@ export abstract class DatabaseEngine {
     protected abstract take(
         live: LiveDatabase,
         options: CopyOptions,
-    ): Promise<Snapshot>;
+    ): Promise<number | undefined>;
 
     /** Loads a restored {@link dump} into the empty database & removes it, before Appwrite starts. */
     async loadDump(
@@ -168,7 +168,7 @@ export abstract class DatabaseEngine {
     /**
      * Runs the database's own tools next to it, with its network & data, writing into an empty volume at `/snapshot`.
      *
-     * @returns that volume, as the snapshot.
+     * @returns the bytes they wrote.
      */
     protected async copyWithTools(
         live: LiveDatabase,
@@ -180,7 +180,7 @@ export abstract class DatabaseEngine {
             /** What the tools print to stderr although nothing failed. */
             isHarmless?: (line: string) => boolean;
         },
-    ): Promise<Snapshot> {
+    ): Promise<number> {
         const { env, script, isHarmless } = tools;
         const { copyShare } = this;
         const output = await temporary.run(
@@ -216,7 +216,7 @@ ${script}\n[ ! -d /snapshot/${this.dump} ] || : > /snapshot/${this.dump}/${compl
                 },
             },
         );
-        return { volume, folder: '', size: Number.parseInt(output, 10) };
+        return Number.parseInt(output, 10);
     }
 }
 

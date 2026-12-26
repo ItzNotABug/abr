@@ -1,11 +1,12 @@
 import * as path from 'node:path';
 import { volumeName } from '../appwrite/volumes';
 import { docker, dockerList } from '../docker/docker';
+import type { Temporary } from '../docker/temporary';
 import {
     checkedCopy,
     DatabaseEngine,
     type LiveDatabase,
-    type Snapshot,
+    type Target,
     type CopyOptions,
 } from './engine';
 
@@ -39,13 +40,16 @@ export class ClickHouse extends DatabaseEngine {
         );
     }
 
+    override async target({ id }: Temporary): Promise<Target> {
+        // only letters, digits & underscores: ClickHouse escapes anything else in the folder's name.
+        return { volume: this.volume, folder: `shadow/abr_${id}` };
+    }
+
     protected async take(
         live: LiveDatabase,
-        { temporary, signal }: CopyOptions,
-    ): Promise<Snapshot> {
-        // only letters, digits & underscores: ClickHouse escapes anything else in the folder's name.
-        const name = `abr_${temporary.id}`;
-        const folder = `shadow/${name}`;
+        { temporary, signal, folder }: CopyOptions,
+    ): Promise<undefined> {
+        const name = path.posix.basename(folder);
         const inContainer = (script: string) => [
             'exec',
             live.container,
@@ -94,7 +98,6 @@ done`,
             ),
             { signal, untimed: true },
         );
-        return { volume: this.volume, folder };
     }
 }
 

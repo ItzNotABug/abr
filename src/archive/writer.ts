@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { appwriteDir } from '../appwrite/compose';
-import type { Snapshot } from '../databases';
+import type { Target } from '../databases';
 import type { Temporary } from '../docker/temporary';
 import { AbrError } from '../errors';
 import {
@@ -15,7 +15,9 @@ import {
 import { partialPath } from './library';
 
 /** What to archive as a volume: its live files, or a copy of them. */
-export interface Source extends Snapshot {
+export interface Source extends Target {
+    /** Its bytes, if they differ from the live volume's. */
+    size?: number;
     /** Runs once tar has all names before this one, so while it still reads them. */
     prepare?: () => Promise<void>;
 }

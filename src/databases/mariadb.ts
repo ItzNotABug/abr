@@ -4,7 +4,6 @@ import {
     checkedCopy,
     DatabaseEngine,
     type LiveDatabase,
-    type Snapshot,
     type CopyOptions,
 } from './engine';
 
@@ -26,7 +25,7 @@ export class MariaDB extends DatabaseEngine {
     protected async take(
         live: LiveDatabase,
         options: CopyOptions,
-    ): Promise<Snapshot> {
+    ): Promise<number> {
         // like the image's entrypoint: `MARIADB_*` goes over `MYSQL_*`.
         const password =
             live.env.MARIADB_ROOT_PASSWORD || live.env.MYSQL_ROOT_PASSWORD;

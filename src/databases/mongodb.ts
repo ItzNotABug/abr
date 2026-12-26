@@ -5,7 +5,6 @@ import {
     DatabaseEngine,
     type InstalledDatabase,
     type LiveDatabase,
-    type Snapshot,
     type CopyOptions,
 } from './engine';
 
@@ -37,10 +36,7 @@ export class MongoDB extends DatabaseEngine {
     // its data files are compressed too.
     override readonly copyShare = 0.5;
 
-    protected take(
-        live: LiveDatabase,
-        options: CopyOptions,
-    ): Promise<Snapshot> {
+    protected take(live: LiveDatabase, options: CopyOptions): Promise<number> {
         const user = live.env.MONGO_INITDB_ROOT_USERNAME;
         const password = live.env.MONGO_INITDB_ROOT_PASSWORD;
         if (!user || !password) {

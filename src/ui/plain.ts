@@ -42,12 +42,10 @@ export class PlainUi implements Ui {
                 `Add --type with one of ${backupTypes.join(', ')}.`,
             );
         }
-        if (encrypt === undefined && process.env.ABR_GPG_PASSPHRASE) {
-            this.warn(
-                'ABR_GPG_PASSPHRASE is set, but backups are only encrypted with --encrypt.',
-            );
-        }
-        return { type, encrypt: encrypt ?? false };
+        return {
+            type,
+            encrypt: encrypt ?? Boolean(process.env.ABR_GPG_PASSPHRASE),
+        };
     }
 
     async chooseSchedule(): Promise<never> {

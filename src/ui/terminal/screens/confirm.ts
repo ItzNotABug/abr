@@ -1,13 +1,12 @@
-import type { BackupFile } from '../../../archive/library';
+import type { BackupFile } from '../../../archive/backups';
 import { formatShortTime, formatSize } from '../../../format';
 import type { RestorePlan } from '../../../restore/restore';
+import { ago, plural } from '../../../format';
 import {
-    ago,
     describeTarget,
     keptFacts,
     lostChanges,
     missingFacts,
-    plural,
     tasks,
     volumeLabel,
     type Fact,

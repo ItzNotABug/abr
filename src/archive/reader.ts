@@ -6,8 +6,8 @@ import type { Temporary } from '../docker/temporary';
 import { AbrError, DockerError, WrongPassphrase } from '../errors';
 import { hostOwner } from '../docker/files';
 import { helperImage } from '../docker/helper';
+import { isEncrypted, type BackupFile } from './backups';
 import { checkpoint, gpg, record } from './tar';
-import { isEncrypted, type BackupFile } from './library';
 
 /** tar counts positions in blocks of this size. */
 const blockSize = 512;

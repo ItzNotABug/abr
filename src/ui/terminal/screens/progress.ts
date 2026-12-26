@@ -1,5 +1,6 @@
 import { formatClock, formatDuration, formatSize } from '../../../format';
-import { plural, tasks, timeLeft } from '../../text';
+import { plural, timeLeft } from '../../../format';
+import { tasks } from '../../text';
 import { below, length, type Canvas, type Rect } from '../canvas';
 import type { Job, Step } from '../job';
 import { drawLastLog, drawWholeLog } from '../log';

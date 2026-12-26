@@ -1,6 +1,6 @@
 import * as crypto from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
-import { startsEncrypted, type BackupFile } from '../archive/library';
+import { startsEncrypted, type BackupFile } from '../archive/backups';
 import { AbrError, describe, Interrupted } from '../errors';
 import type { SharedFile } from './link';
 import { startServer, type Download } from './server';

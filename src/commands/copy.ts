@@ -1,6 +1,6 @@
 import * as os from 'node:os';
-import type { BackupFile } from '../archive/library';
-import { quote } from '../share/link';
+import type { BackupFile } from '../archive/backups';
+import { quote } from '../shell';
 import type { Report } from '../ui/ui';
 
 /** Addresses that only work inside of a network, often the server's own idea of itself behind a firewall. */

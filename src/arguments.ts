@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util';
-import { backupTypes, type BackupType } from './backup/types';
+import { backupTypes, type BackupType } from './archive/details';
 import type { BackupCommand } from './commands/backup';
 import type { RestoreCommand } from './commands/restore';
 import type { ScheduleCommand } from './commands/schedule';

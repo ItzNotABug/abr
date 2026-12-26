@@ -10,7 +10,8 @@ import { releaseLock } from './docker/lock';
 import { Interrupted } from './errors';
 import { Interrupt } from './interrupt';
 import { PlainUi } from './ui/plain';
-import { Cancelled, type Report, type Ui } from './ui/ui';
+import { Cancelled } from './errors';
+import { type Report, type Ui } from './ui/ui';
 
 /** Runs the command line & returns the exit code: 0 only if everything worked. */
 async function main(args: string[]): Promise<number> {

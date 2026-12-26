@@ -1,5 +1,5 @@
-import type { BackupFile } from '../archive/library';
-import type { BackupType } from './types';
+import type { BackupFile } from '../archive/backups';
+import type { BackupType } from '../archive/details';
 
 /** What the next backup probably needs, going by the last one. */
 export interface Estimate {

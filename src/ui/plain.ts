@@ -1,4 +1,4 @@
-import { backupTypes } from '../backup/types';
+import { backupTypes } from '../archive/details';
 import type { Shortage } from '../docker/disk';
 import { describe, UsageError } from '../errors';
 import { formatDuration, formatSize, formatTime } from '../format';

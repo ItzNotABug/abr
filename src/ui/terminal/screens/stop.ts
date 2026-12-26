@@ -1,4 +1,4 @@
-import { timeLeft } from '../../text';
+import { timeLeft } from '../../../format';
 import type { Canvas } from '../canvas';
 import { Choice } from '../choice';
 import type { Job } from '../job';

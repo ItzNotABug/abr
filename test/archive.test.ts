@@ -8,7 +8,7 @@ import {
     listPartials,
     newBackupPath,
     startsEncrypted,
-} from '../src/archive/library';
+} from '../src/archive/backups';
 import { Listing } from '../src/archive/reader';
 
 /** What a backup holds, going by the names in it. Every entry takes two blocks. */

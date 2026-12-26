@@ -1,5 +1,6 @@
 import { formatSize } from '../format';
-import { curlCommand, quote, type SharedFile } from './link';
+import { curlCommand, type SharedFile } from './link';
+import { quote } from '../shell';
 
 const styles = `
 :root { --pink: #fd366e; --bg: #f4f4f7; --card: #fff; --text: #19191c; --muted: #6c6c71; --line: #e8e8ec; --code: #f6f6f8; }

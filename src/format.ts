@@ -59,3 +59,51 @@ export function formatShortTime(date: Date): string {
     });
     return `${day} ${month}, ${isThisYear ? time : ` ${date.getFullYear()}`}`;
 }
+
+export function plural(count: number, noun: string): string {
+    return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+const minute = 60_000;
+const hour = 60 * minute;
+const day = 24 * hour;
+
+/** A time in its largest unit, e.g. `3 hours`. */
+function inWords(ms: number): string {
+    if (ms < hour) return plural(Math.floor(ms / minute), 'minute');
+    if (ms < day) return plural(Math.floor(ms / hour), 'hour');
+    return plural(Math.floor(ms / day), 'day');
+}
+
+/** How long ago, in words, e.g. `3 hours ago`. */
+export function ago(date: Date): string {
+    const passed = Date.now() - date.getTime();
+    return passed < minute ? 'just now' : `${inWords(passed)} ago`;
+}
+
+/** How long until then, in words, e.g. `in 3 hours`. */
+export function until(date: Date): string {
+    return `in ${inWords(Math.max(minute, date.getTime() - Date.now()))}`;
+}
+
+/** The server's, e.g. `Europe/Berlin`. */
+export const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+
+/** How much time lies between a backup & now, e.g. `1 day 9 hours`. */
+export function timeSince(date: Date): string {
+    const passed = Math.max(minute, Date.now() - date.getTime());
+    const hours = passed % day;
+    // the hours matter in the first week.
+    const isExact = passed > day && passed < 7 * day && hours >= hour;
+    return inWords(passed) + (isExact ? ` ${inWords(hours)}` : '');
+}
+
+/** Estimates the time left from the time so far, empty until that means something. */
+export function timeLeft(elapsed: number, share: number): string {
+    if (elapsed < 5000 || share < 0.03 || share >= 1) return '';
+    const seconds = (elapsed / share - elapsed) / 1000;
+    if (seconds < 10) return 'A few seconds left';
+    if (seconds < 55)
+        return `About ${Math.ceil(seconds / 10) * 10} seconds left`;
+    return `About ${plural(Math.round(seconds / 60), 'minute')} left`;
+}

@@ -44,3 +44,6 @@ export function describe(error: unknown): {
     }
     return { message: error instanceof Error ? error.message : String(error) };
 }
+
+/** The person went back or chose not to do it. Nothing was changed. */
+export class Cancelled extends Error {}

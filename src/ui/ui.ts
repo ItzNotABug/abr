@@ -1,9 +1,9 @@
-import type { Install, Setup } from '../appwrite/install';
-import type { StackState } from '../appwrite/stack';
-import type { BackupFile } from '../archive/library';
-import type { DailyBackup, Schedule } from '../backup/schedule';
-import type { BackupType } from '../backup/types';
-import type { Measure, Shortage } from '../docker/disk';
+import type { Overview } from '../overview';
+import type { Setup } from '../appwrite/install';
+import type { BackupFile } from '../archive/backups';
+import type { DailyBackup } from '../backup/schedule';
+import type { BackupType } from '../archive/details';
+import type { Shortage } from '../docker/disk';
 import type { Progress } from '../progress';
 import type { RestorePlan } from '../restore/restore';
 import type { Download } from '../share/server';
@@ -11,21 +11,6 @@ import type { Share } from '../share/share';
 
 /** What a person can do, as on the command line. */
 export type CommandName = 'backup' | 'schedule' | 'restore' | 'share';
-
-/** This server, as screens show it. */
-export interface Overview {
-    /** `null` if there's no Appwrite in this folder. */
-    install: Install | null;
-    /** Why the install can't be read, if it can't. */
-    problem: string | null;
-    stack: StackState | null;
-    /** `null` until it's known, which takes a few seconds. */
-    measure: Measure | null;
-    /** Newest first. */
-    backups: BackupFile[];
-    /** `null` if there's no daily backup. */
-    schedule: Schedule | null;
-}
 
 /** For one new backup, for every scheduled one, or to open one. */
 export type PassphrasePurpose = 'encrypt' | 'schedule' | 'open';
@@ -120,6 +105,3 @@ export interface Ui extends Progress {
     /** Gives the terminal back. Must work at any moment, also twice. */
     close(): void;
 }
-
-/** The person went back or chose not to do it. Nothing was changed. */
-export class Cancelled extends Error {}

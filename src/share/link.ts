@@ -1,3 +1,5 @@
+import { quote } from '../shell';
+
 /** The user of every link, only the password is secret. */
 export const shareUser = 'abr';
 
@@ -16,9 +18,4 @@ export interface SharedFile {
 /** A download that resumes. curl asks for the password. */
 export function curlCommand({ name, url }: SharedFile): string {
     return `curl -fL -C - -u ${shareUser} -o ${quote(name)} ${quote(`${url}/${encodeURIComponent(name)}`)}`;
-}
-
-/** Quotes for POSIX shells. */
-export function quote(text: string): string {
-    return `'${text.replaceAll("'", `'\\''`)}'`;
 }

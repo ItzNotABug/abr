@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { createTestRenderer } from '@opentui/core/testing';
 import type { Install } from '../src/appwrite/install';
-import type { BackupFile } from '../src/archive/library';
+import type { BackupFile } from '../src/archive/backups';
 import { suggested } from '../src/backup/schedule';
 import { engines } from '../src/databases';
 import { AbrError } from '../src/errors';
@@ -9,7 +9,7 @@ import { Interrupt } from '../src/interrupt';
 import type { RestorePlan } from '../src/restore/restore';
 import { TerminalUi } from '../src/ui/terminal/terminal';
 import { serverName, Window } from '../src/ui/terminal/window';
-import type { Overview } from '../src/ui/ui';
+import type { Overview } from '../src/overview';
 
 const MB = 1024 ** 2;
 const sizes = {

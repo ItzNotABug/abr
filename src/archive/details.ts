@@ -1,5 +1,9 @@
 import * as fs from 'node:fs';
-import type { BackupType } from '../backup/types';
+
+/** What happens to Appwrite during a backup: it keeps running, is paused or is stopped. */
+export const backupTypes = ['hot', 'semi-hot', 'cold'] as const;
+
+export type BackupType = (typeof backupTypes)[number];
 
 /** What's known about a backup without opening it, from a small file next to it. It holds no secrets. */
 export interface BackupDetails {

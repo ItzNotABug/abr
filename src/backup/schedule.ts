@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { BackupFile } from '../archive/library';
-import { backupTypes, type BackupType } from './types';
+import type { BackupFile } from '../archive/backups';
+import { backupTypes, type BackupType } from '../archive/details';
 
 /** Cron reads every file in this folder, but only those without a dot in their name. */
 export const cronFile = '/etc/cron.d/abr';

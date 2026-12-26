@@ -1,4 +1,4 @@
-import { passphraseProblem } from '../../../commands/context';
+import { passphraseProblem } from '../../../passphrase';
 import { tasks } from '../../text';
 import type { PassphrasePurpose } from '../../ui';
 import { below } from '../canvas';

@@ -1,7 +1,8 @@
-import type { BackupFile } from '../../archive/library';
+import type { BackupFile } from '../../archive/backups';
 import type { Disk } from '../../docker/disk';
 import { formatShortTime, formatSize } from '../../format';
-import { ago, volumeLabel, type Fact } from '../text';
+import { ago } from '../../format';
+import { volumeLabel, type Fact } from '../text';
 import {
     below,
     wrap,

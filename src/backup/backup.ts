@@ -6,7 +6,7 @@ import {
     describeBackup,
     newBackupPath,
     type BackupFile,
-} from '../archive/library';
+} from '../archive/backups';
 import {
     finishArchive,
     removePartial,
@@ -20,8 +20,8 @@ import type { Measure } from '../docker/disk';
 import { Temporary } from '../docker/temporary';
 import { AbrError, describe } from '../errors';
 import type { Interrupt } from '../interrupt';
+import type { BackupType } from '../archive/details';
 import type { Progress } from '../progress';
-import type { BackupType } from './types';
 
 export interface BackupOptions {
     install: Install;

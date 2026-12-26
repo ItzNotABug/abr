@@ -5,10 +5,11 @@ import {
     type DailyBackup,
 } from '../../../backup/schedule';
 import { estimateBackup } from '../../../backup/estimate';
-import { backupTypes } from '../../../backup/types';
+import { backupTypes } from '../../../archive/details';
 import { formatDuration, formatSize } from '../../../format';
-import { tasks, timeZone, until } from '../../text';
-import type { Overview } from '../../ui';
+import { tasks } from '../../text';
+import { timeZone, until } from '../../../format';
+import type { Overview } from '../../../overview';
 import { below, clamp, columns, type Canvas, type Rect } from '../canvas';
 import { Choice } from '../choice';
 import { drawDisk, drawFacts, drawOptions, type Option } from '../panels';

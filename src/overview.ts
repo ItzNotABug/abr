@@ -1,15 +1,32 @@
+import type { StackState } from './appwrite/stack';
+import type { BackupFile } from './archive/backups';
+import type { Schedule } from './backup/schedule';
 import * as fs from 'node:fs';
-import { isInstalled, readInstall, type Install } from '../appwrite/install';
-import { readStack } from '../appwrite/stack';
-import { requireHelper } from '../docker/helper';
-import { backupsDir, listBackups } from '../archive/library';
-import { readSchedule } from '../backup/schedule';
-import type { InstalledDatabase } from '../databases';
-import { measure, type Measure } from '../docker/disk';
-import { dockerList } from '../docker/docker';
-import { describe } from '../errors';
-import type { Overview } from '../ui/ui';
-import type { Context } from './context';
+import { isInstalled, readInstall, type Install } from './appwrite/install';
+import { readStack } from './appwrite/stack';
+import { requireHelper } from './docker/helper';
+import { backupsDir, listBackups } from './archive/backups';
+import { readSchedule } from './backup/schedule';
+import type { InstalledDatabase } from './databases';
+import { measure, type Measure } from './docker/disk';
+import { dockerList } from './docker/docker';
+import { describe } from './errors';
+import type { Context } from './commands/context';
+
+/** This server, as screens show it. */
+export interface Overview {
+    /** `null` if there's no Appwrite in this folder. */
+    install: Install | null;
+    /** Why the install can't be read, if it can't. */
+    problem: string | null;
+    stack: StackState | null;
+    /** `null` until it's known, which takes a few seconds. */
+    measure: Measure | null;
+    /** Newest first. */
+    backups: BackupFile[];
+    /** `null` if there's no daily backup. */
+    schedule: Schedule | null;
+}
 
 /** Reads what's on this server, without its measure. */
 export async function readOverview(): Promise<Overview> {

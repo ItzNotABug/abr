@@ -1,9 +1,9 @@
 import { UsageError } from '../errors';
-import { plural } from '../ui/text';
+import { plural } from '../format';
 import type { Report } from '../ui/ui';
 import { parseLifetime, startShare } from '../share/share';
 import type { Context } from './context';
-import { pickBackup } from './restore';
+import { pickBackup } from './pick';
 
 export interface ShareCommand {
     file?: string;

@@ -13,7 +13,7 @@ import {
     unfinishedMark,
 } from '../appwrite/install';
 import { project } from '../appwrite/volumes';
-import type { BackupFile } from '../archive/library';
+import type { BackupFile } from '../archive/backups';
 import {
     extractFolder,
     type BackupContents,

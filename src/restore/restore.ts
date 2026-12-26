@@ -1,7 +1,7 @@
 import { appwriteDir } from '../appwrite/compose';
 import { answers, start } from '../appwrite/stack';
 import { composeKey, project } from '../appwrite/volumes';
-import { backupsDir, type BackupFile } from '../archive/library';
+import { backupsDir, type BackupFile } from '../archive/backups';
 import {
     extractVolumes,
     readBackup,

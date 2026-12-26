@@ -3,10 +3,10 @@ import * as path from 'node:path';
 import { appwriteDir } from '../appwrite/compose';
 import type { Target } from '../databases';
 import type { Temporary } from '../docker/temporary';
-import { helperImage } from '../docker/helper';
 import { hostOwner, remove, rename } from '../docker/files';
+import { helperImage } from '../docker/helper';
+import { partialPath } from './backups';
 import { checkpoint, gpg, record } from './tar';
-import { partialPath } from './library';
 
 /** What to archive as a volume: its live files, or a copy of them. */
 export interface Source extends Target {

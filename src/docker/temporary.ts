@@ -1,5 +1,6 @@
+import { spawn } from 'node:child_process';
 import { setTimeout as wait } from 'node:timers/promises';
-import { docker, dockerList, dockerNow, type DockerOptions } from './docker';
+import { docker, dockerList, type DockerOptions } from './docker';
 
 /** Marks ABR's own containers & volumes, to find what killed runs left behind. */
 const label = 'com.itznotabug.abr';
@@ -18,12 +19,10 @@ export interface TemporaryContainer {
 
 /**
  * The containers & volumes one backup or restore needs for a while, all removed by {@link remove}.
- *
- * What to undo is kept as docker commands, so a forced exit can run the same ones without anything async.
  */
 export class Temporary {
     readonly id = String(Date.now());
-    readonly #undo: string[][] = [];
+    #undo: string[] = [];
     readonly #containers = new Set<string>();
     readonly #volumes = new Set<string>();
 
@@ -79,14 +78,14 @@ export class Temporary {
 
     /** Runs this docker command at the end, however it ends. */
     undoWith(args: string[]): void {
-        this.#undo.unshift(args);
+        this.#undo = args;
     }
 
     /** Removes everything, returns the volumes that could not be removed. */
     async remove(): Promise<string[]> {
         // containers first, they use the volumes.
         await this.#removeContainers();
-        for (const args of this.#undo) await ignore(docker(args));
+        if (this.#undo.length) await ignore(docker(this.#undo));
 
         // a volume stays in use for a moment while its container is torn down.
         for (let attempt = 0; attempt < 10; attempt++) {
@@ -110,22 +109,24 @@ export class Temporary {
         await ignore(docker(['rm', '-f', '-v', ...this.#containers]));
     }
 
-    /** {@link remove} for a forced exit, for up to a few seconds. */
-    removeNow(): string[] {
-        const containers = [...this.#containers];
-        const deadline = Date.now() + 5000;
-        if (containers.length) dockerNow(['rm', '-f', '-v', ...containers]);
-        for (const args of this.#undo) dockerNow(args);
-        while (this.#volumes.size && Date.now() < deadline) {
-            // the containers again too, one may have started late.
-            dockerNow(['rm', '-f', '-v', ...containers]);
-            for (const volume of this.#volumes) {
-                if (dockerNow(['volume', 'rm', '-f', volume])) {
-                    this.#volumes.delete(volume);
-                }
-            }
-        }
-        return [...this.#volumes];
+    /** {@link remove} for a forced exit: goes on by itself after ABR ended. The next backup names what's left. */
+    removeLater(): void {
+        const script = `[ $# = 0 ] || docker "$@"
+for try in 1 2 3 4 5; do
+  docker rm -f -v $containers
+  docker volume rm -f $volumes && exit
+  sleep 1
+done`;
+        const env = {
+            ...process.env,
+            containers: [...this.#containers].join(' '),
+            volumes: [...this.#volumes].join(' '),
+        };
+        spawn('sh', ['-c', script, 'sh', ...this.#undo], {
+            env,
+            detached: true,
+            stdio: 'ignore',
+        }).unref();
     }
 }
 

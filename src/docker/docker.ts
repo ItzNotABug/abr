@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { AbrError, DockerError, Interrupted } from '../errors';
@@ -121,17 +121,6 @@ export async function dockerList(
     options?: DockerOptions,
 ): Promise<string[]> {
     return (await docker(args, options)).split('\n').filter(Boolean);
-}
-
-/** {@link docker} for a forced exit: blocks, for up to 5 seconds. Tells whether it worked. */
-export function dockerNow(args: string[]): boolean {
-    const { status } = spawnSync('docker', args, {
-        timeout: 5000,
-        // a child ignoring the default SIGTERM would keep blocking the exit.
-        killSignal: 'SIGKILL',
-        stdio: 'ignore',
-    });
-    return status === 0;
 }
 
 /** Fails with the next step if docker can't be used. */

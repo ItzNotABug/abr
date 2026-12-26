@@ -87,7 +87,7 @@ export async function createBackup({
     let isRedisFine = true;
 
     interrupt.onForce(() => {
-        warnLeft(temporary.removeNow(), progress);
+        temporary.removeLater();
         removePartialNow(file);
         warnDown(stack, progress);
     });

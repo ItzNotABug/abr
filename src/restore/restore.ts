@@ -59,7 +59,7 @@ export async function checkBackup(
     progress.plan(['Check the backup']);
     progress.next();
     const temporary = new Temporary();
-    interrupt.onForce(() => temporary.removeNow());
+    interrupt.onForce(() => temporary.removeLater());
     try {
         return await readBackup(file, {
             passphrase,
@@ -89,7 +89,7 @@ export async function planRestore(
     requireSpace(file, contents, disk, sizes);
 
     const temporary = new Temporary();
-    interrupt.onForce(() => temporary.removeNow());
+    interrupt.onForce(() => temporary.removeLater());
     const folder = await unpackFolder(
         file,
         contents,
@@ -148,7 +148,7 @@ export async function restoreBackup(
     let oldFolder: string | null = null;
     let changing = false;
     interrupt.onForce(() => {
-        temporary.removeNow();
+        temporary.removeLater();
         if (changing) progress.warn(incomplete);
     });
 

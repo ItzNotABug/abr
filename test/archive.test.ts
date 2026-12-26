@@ -62,11 +62,6 @@ describe('reading a backup', () => {
         expect(contents.files).toEqual(['.env', 'docker-compose.yml']);
     });
 
-    test('with a dump that isn’t complete', () => {
-        const dump = 'backup/appwrite_appwrite-mongodb/mongodb.dump/oplog.bson';
-        expect(() => read([...files, dump])).toThrow('dump is incomplete');
-    });
-
     test('with a line that isn’t an entry', () => {
         const listing = new Listing();
         [...files, `${mariadb}/x`].forEach((name) =>

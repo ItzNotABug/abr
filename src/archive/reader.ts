@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import { requiredFiles } from '../appwrite/install';
 import { isAppwriteVolume } from '../appwrite/volumes';
-import { completeMark, engines, type DatabaseEngine } from '../databases';
+import { engines, type DatabaseEngine } from '../databases';
 import type { Temporary } from '../docker/temporary';
 import { AbrError, DockerError, WrongPassphrase } from '../errors';
 import { checkpoint, gpg, helperImage, hostOwner, record } from './helper';
@@ -199,8 +199,7 @@ export class Listing {
     /** Where each volume starts in the archive. */
     readonly #volumes = new Map<string, number>();
     readonly #files = new Set<string>();
-    /** Whether each dump is complete. */
-    readonly #dumps = new Map<DatabaseEngine, boolean>();
+    readonly #dumps = new Set<DatabaseEngine>();
     /** Volumes that hold more than a dump, e.g. a cold backup with a forgotten dump next to the data. */
     readonly #filled = new Set<string>();
     readonly #unexpected = new Set<string>();
@@ -248,14 +247,8 @@ export class Listing {
                 own === volume &&
                 [dump, oldDump].includes(name.split('/')[0] ?? ''),
         );
-        if (!engine) {
-            this.#filled.add(volume);
-            return;
-        }
-        const isComplete =
-            name === engine.oldDump ||
-            name === `${engine.dump}/${completeMark}`;
-        this.#dumps.set(engine, isComplete || !!this.#dumps.get(engine));
+        if (engine) this.#dumps.add(engine);
+        else this.#filled.add(volume);
     }
 
     contents(): BackupContents {
@@ -274,18 +267,13 @@ export class Listing {
         );
         if (!hasDatabase) throw refused('it has no database');
 
-        const dumps = [...this.#dumps].filter(
-            ([{ volume }]) => !this.#filled.has(volume),
-        );
-        for (const [{ name }, isComplete] of dumps) {
-            if (!isComplete) throw refused(`its ${name} dump is incomplete`);
-        }
-
         return {
             volumes: this.#sizes(),
             files: [...this.#files],
             filesEnd: this.#filesEnd,
-            dumps: dumps.map(([engine]) => engine),
+            dumps: [...this.#dumps].filter(
+                ({ volume }) => !this.#filled.has(volume),
+            ),
         };
     }
 

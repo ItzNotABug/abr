@@ -200,7 +200,7 @@ export abstract class DatabaseEngine {
                     '-c',
                     `set -eo pipefail
 while sleep 1; do echo "@$(du -sb /snapshot 2>/dev/null | cut -f1)" >&2; done &
-${script}\n[ ! -d /snapshot/${this.dump} ] || : > /snapshot/${this.dump}/${completeMark}\ndu -sb /snapshot`,
+${script}\ndu -sb /snapshot`,
                 ],
             },
             {
@@ -219,9 +219,6 @@ ${script}\n[ ! -d /snapshot/${this.dump} ] || : > /snapshot/${this.dump}/${compl
         return Number.parseInt(output, 10);
     }
 }
-
-/** The last file of a dump. Without it, a restore refuses the dump before anything changes. */
-export const completeMark = 'complete';
 
 /** A copy that's compared with the server. All three are shell scripts, each table is a line in both lists. */
 export interface CheckedCopy {

@@ -1,166 +1,58 @@
 import { RGBA } from '@opentui/core';
 
 /**
- * What each colour is for. Every one has a single job:
- * pink for where a person is & what's moving, amber for what needs attention, green for what runs or is done,
- * violet, blue & teal only for what kind of data a volume holds.
+ * Every colour has a single job: pink for where a person is & what's moving, amber for what needs attention, green for
+ * what runs or is done, violet, blue & teal only for what kind of data a volume holds.
+ *
+ * Each has a value for dark & light terminals, then the same for those with 256 colours, as is usual over SSH.
+ * The nearest ones would turn the pink into a red & dark areas into greys.
  */
-export interface Theme {
-    base: RGBA;
-    /** The strip on top, keys & the empty part of bars. */
-    raised: RGBA;
-    selected: RGBA;
-    line: RGBA;
+const palette = {
+    base: ['#111013', '#FDFDFC', 233, 231],
+    // The strip on top, keys & the empty part of bars.
+    raised: ['#25222A', '#EFEDF1', 236, 255],
+    selected: ['#4A1A2B', '#FDE3EA', 236, 224],
+    line: ['#4A4553', '#CFCAD6', 240, 251],
+    text: ['#EEEBF1', '#26262B', 255, 235],
+    // Values in a list.
+    soft: ['#C9C4D0', '#4A4652', 251, 239],
+    // Labels, times & hints. The darkest that’s still text.
+    muted: ['#958EA0', '#6B6577', 247, 242],
+    // As text, & below as an area. The same for the others.
+    accent: ['#FD366E', '#D11A50', 197, 161],
+    accentArea: ['#FD366E', '#FD366E', 197, 197],
+    good: ['#41C492', '#0F7A55', 78, 29],
+    done: ['#1D5641', '#BCE5D2', 22, 151],
+    warn: ['#EAB54A', '#9A5B00', 179, 94],
+    warnArea: ['#EAB54A', '#EAB54A', 179, 179],
+    // Text on `warnArea`.
+    onWarn: ['#111013', '#111013', 233, 233],
+    database: ['#8F7BE8', '#8F7BE8', 99, 99],
+    files: ['#4F9FDC', '#4F9FDC', 74, 74],
+    code: ['#3FB7A8', '#3FB7A8', 73, 73],
+    other: ['#6E6878', '#A7A1B0', 242, 247],
+    // The volumes again, as large blocks with text on them.
+    databaseArea: ['#3D3566', '#DDD6FA', 60, 189],
+    filesArea: ['#24475F', '#CFE4F5', 24, 153],
+    codeArea: ['#1F4F4B', '#CBEBE6', 23, 152],
+    otherArea: ['#322E38', '#E4E1E8', 238, 254],
+} satisfies Record<string, [string, string, number, number]>;
 
-    text: RGBA;
-    /** Values in a list. */
-    soft: RGBA;
-    /** Labels, times & hints. The darkest that's still text. */
-    muted: RGBA;
-
-    /** Pink as text & as an area. */
-    accent: RGBA;
-    accentArea: RGBA;
-    /** Green as text & as an area. */
-    good: RGBA;
-    done: RGBA;
-    /** Amber as text & as an area, with the text on it. */
-    warn: RGBA;
-    warnArea: RGBA;
-    onWarn: RGBA;
-
-    database: RGBA;
-    files: RGBA;
-    code: RGBA;
-    other: RGBA;
-    /** The same as large blocks with text on them. */
-    databaseArea: RGBA;
-    filesArea: RGBA;
-    codeArea: RGBA;
-    otherArea: RGBA;
-}
-
-export type Color = keyof Theme;
-
-const dark: Record<Color, string> = {
-    base: '#111013',
-    raised: '#25222A',
-    selected: '#4A1A2B',
-    line: '#4A4553',
-    text: '#EEEBF1',
-    soft: '#C9C4D0',
-    muted: '#958EA0',
-    accent: '#FD366E',
-    accentArea: '#FD366E',
-    done: '#1D5641',
-    good: '#41C492',
-    warn: '#EAB54A',
-    warnArea: '#EAB54A',
-    onWarn: '#111013',
-    database: '#8F7BE8',
-    files: '#4F9FDC',
-    code: '#3FB7A8',
-    other: '#6E6878',
-    databaseArea: '#3D3566',
-    filesArea: '#24475F',
-    codeArea: '#1F4F4B',
-    otherArea: '#322E38',
-};
-
-const light: Record<Color, string> = {
-    base: '#FDFDFC',
-    raised: '#EFEDF1',
-    selected: '#FDE3EA',
-    line: '#CFCAD6',
-    text: '#26262B',
-    soft: '#4A4652',
-    muted: '#6B6577',
-    accent: '#D11A50',
-    accentArea: '#FD366E',
-    done: '#BCE5D2',
-    good: '#0F7A55',
-    warn: '#9A5B00',
-    warnArea: '#EAB54A',
-    onWarn: '#111013',
-    database: '#8F7BE8',
-    files: '#4F9FDC',
-    code: '#3FB7A8',
-    other: '#A7A1B0',
-    databaseArea: '#DDD6FA',
-    filesArea: '#CFE4F5',
-    codeArea: '#CBEBE6',
-    otherArea: '#E4E1E8',
-};
-
-/** For terminals with 256 colours, as is usual over SSH. The nearest ones would turn the pink into a red. */
-const dark256: Record<Color, number> = {
-    base: 233,
-    raised: 236,
-    selected: 236,
-    line: 240,
-    text: 255,
-    soft: 251,
-    muted: 247,
-    accent: 197,
-    accentArea: 197,
-    done: 22,
-    good: 78,
-    warn: 179,
-    warnArea: 179,
-    onWarn: 233,
-    database: 99,
-    files: 74,
-    code: 73,
-    other: 242,
-    databaseArea: 60,
-    filesArea: 24,
-    codeArea: 23,
-    otherArea: 238,
-};
-
-const light256: Record<Color, number> = {
-    base: 231,
-    raised: 255,
-    selected: 224,
-    line: 251,
-    text: 235,
-    soft: 239,
-    muted: 242,
-    accent: 161,
-    accentArea: 197,
-    done: 151,
-    good: 29,
-    warn: 94,
-    warnArea: 179,
-    onWarn: 233,
-    database: 99,
-    files: 74,
-    code: 73,
-    other: 247,
-    databaseArea: 189,
-    filesArea: 153,
-    codeArea: 152,
-    otherArea: 254,
-};
+export type Color = keyof typeof palette;
+export type Theme = Record<Color, RGBA>;
 
 /** @param mode of the terminal, dark if it doesn't say. */
 export function createTheme(mode: 'dark' | 'light' | null): Theme {
     const isLight = mode === 'light';
-    const entries = hasTrueColor()
-        ? mapColors(isLight ? light : dark, (hex) => RGBA.fromHex(hex))
-        : mapColors(isLight ? light256 : dark256, (index) =>
-              RGBA.fromIndex(index),
-          );
-    return entries as unknown as Theme;
-}
-
-function mapColors<T>(
-    colors: Record<Color, T>,
-    create: (value: T) => RGBA,
-): Record<string, RGBA> {
-    return Object.fromEntries(
-        Object.entries<T>(colors).map(([name, value]) => [name, create(value)]),
+    const theme = Object.entries(palette).map(
+        ([name, [dark, light, dark256, light256]]) => [
+            name,
+            hasTrueColor()
+                ? RGBA.fromHex(isLight ? light : dark)
+                : RGBA.fromIndex(isLight ? light256 : dark256),
+        ],
     );
+    return Object.fromEntries(theme) as Theme;
 }
 
 /** Terminals say so in `COLORTERM`. SSH doesn't pass it on, so there it's 256 colours. */
